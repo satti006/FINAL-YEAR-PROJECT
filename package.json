@@ -1,0 +1,11 @@
+{
+  "name": "final-year-project-workspace",
+  "private": true,
+  "scripts": {
+    "install:frontend": "npm --prefix \"MISINFORMATION BUSTER FOR ENGLISH NEWS\" run install:frontend",
+    "build": "npm --prefix \"MISINFORMATION BUSTER FOR ENGLISH NEWS\" run build",
+    "start": "npm --prefix \"MISINFORMATION BUSTER FOR ENGLISH NEWS\" start",
+    "dev": "npm --prefix \"MISINFORMATION BUSTER FOR ENGLISH NEWS\" run dev",
+    "frontend:dev": "npm --prefix \"MISINFORMATION BUSTER FOR ENGLISH NEWS\" run frontend:dev"
+  }
+}
