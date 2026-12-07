@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Misinformation Buster",
+  "version": "1.0.0",
+  "description": "Check a news article for misinformation.",
+  "permissions": [
+    "activeTab",
+    "tabs",
+    "storage"
+  ],
+  "optional_host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "https://*/*"
+  ],
+  "action": {
+    "default_popup": "popup.html"
+  }
+}

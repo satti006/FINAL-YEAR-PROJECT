@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Misinformation Buster</title>
+  <style>
+    body { width: 320px; font-family: sans-serif; padding: 12px; margin: 0; color: #1f2937; }
+    h2 { font-size: 1rem; margin: 0 0 6px 0; }
+    p { font-size: 0.8rem; color: #555; margin: 0 0 10px 0; }
+    label { display: block; margin: 9px 0 4px; font-size: 0.75rem; font-weight: 600; }
+    input, select { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #d1d5db; border-radius: 4px; }
+    button { width: 100%; margin-top: 10px; padding: 8px; background: #2563eb; color: #fff; border: none; border-radius: 4px; font-weight: bold; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+    #auth-message { margin-top: 8px; color: #991b1b; font-size: .75rem; }
+    .status-box { margin-top: 10px; padding: 8px; border-radius: 4px; text-align: center; display: none; }
+    .REAL { background: #dcfce7; color: #166534; }
+    .FAKE { background: #fee2e2; color: #991b1b; }
+    .ERROR { background: #fef3c7; color: #92400e; }
+  </style>
+</head>
+<body>
+  <h2>Misinformation Buster</h2>
+  <p>Check a news article for misinformation.</p>
+  <form id="api-config-form">
+    <label for="api-base-url">Backend API base URL</label>
+    <input id="api-base-url" type="url" placeholder="https://your-backend.example.com" required />
+    <label for="dashboard-url">Web app URL</label>
+    <input id="dashboard-url" type="url" placeholder="https://your-app.vercel.app" required />
+    <button id="save-api-btn" type="submit">Save API server</button>
+  </form>
+  <p id="api-config-message" role="status"></p>
+  <form id="auth-form">
+    <label for="email">Account email</label>
+    <input id="email" type="email" autocomplete="email" required />
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" required />
+    <button id="login-btn" type="submit">Sign in</button>
+  </form>
+  <div id="auth-message" role="alert"></div>
+  <div id="analyzer" hidden>
+    <label for="language">Article language</label>
+    <select id="language">
+      <option value="en">English</option>
+      <option value="ur">Urdu</option>
+      <option value="ps">Pashto</option>
+    </select>
+    <button id="analyze-btn">Analyze Current Page</button>
+    <button id="open-dashboard-btn" type="button">Open web dashboard</button>
+    <button id="sign-out-btn" type="button">Sign out</button>
+  </div>
+  <div id="loading" style="display:none; margin-top:8px; font-size:0.8rem; text-align:center;">Analyzing...</div>
+  <div id="result-box" class="status-box">
+    <div id="verdict" style="font-weight:bold;"></div>
+    <div id="confidence" style="font-size:0.8rem; margin-top:4px;"></div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

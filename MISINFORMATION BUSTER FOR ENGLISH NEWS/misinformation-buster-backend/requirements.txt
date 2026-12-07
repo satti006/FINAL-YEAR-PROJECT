@@ -1,0 +1,13 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+fastapi==0.142.2
+uvicorn[standard]==0.54.0
+python-dotenv>=1.0,<2
+pydantic==2.13.5
+requests==2.34.0
+newspaper4k==0.9.4
+beautifulsoup4==4.15.0
+reportlab>=4.2,<5
+nltk==3.10.3
+scikit-learn==1.7.2
+transformers==5.18.0
+torch==2.14.1+cpu

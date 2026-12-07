@@ -1,0 +1,11 @@
+{
+  "name": "misinformation-buster",
+  "private": true,
+  "scripts": {
+    "install:frontend": "npm --prefix misinformation-buster-backend/frontend install",
+    "build": "npm --prefix misinformation-buster-backend/frontend run build",
+    "start": ".\\.venv\\Scripts\\python.exe .\\misinformation-buster-backend\\main.py",
+    "dev": "npm run build && npm start",
+    "frontend:dev": "npm --prefix misinformation-buster-backend/frontend run dev"
+  }
+}
