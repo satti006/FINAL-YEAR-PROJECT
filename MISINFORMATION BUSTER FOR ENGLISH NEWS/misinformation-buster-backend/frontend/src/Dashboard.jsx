@@ -89,7 +89,7 @@ function Dashboard({ token, onNewAnalysis, onUnauthorized }) {
       </section>
 
       <section className="kpi-grid" aria-label="Analysis key metrics">
-        <article className="kpi-card"><span>Total news scanned</span><strong>{data.total_scanned}</strong><small>All time</small></article>
+        <article className="kpi-card"><span>Total news scanned</span><strong>{data.total_scanned}</strong><small>URL: {data.modality_breakdown?.url || 0} · Text: {data.modality_breakdown?.text || 0} · Image: {data.modality_breakdown?.image || 0} · Video: {data.modality_breakdown?.video || 0}</small></article>
         <article className="kpi-card"><span>Potentially unreliable</span><strong>{data.fake_flagged}</strong><small>Model signals; verify independently</small></article>
         <article className="kpi-card"><span>Average authenticity signal</span><strong>{data.average_score == null ? "—" : `${data.average_score}%`}</strong><small>Across your analyses</small></article>
       </section>
@@ -107,11 +107,12 @@ function Dashboard({ token, onNewAnalysis, onUnauthorized }) {
         {data.recent_history.length ? (
           <div className="history-table-wrap">
             <table className="history-table">
-              <thead><tr><th>Article / source</th><th>Status</th><th>Score</th><th>Date</th></tr></thead>
+              <thead><tr><th>Article / source</th><th>Modality</th><th>Status</th><th>Score</th><th>Date</th></tr></thead>
               <tbody>{data.recent_history.map((item) => (
                 <tr key={item.id}>
-                  <td><strong>{item.title}</strong><span>{item.source_domain || "Pasted text"}</span></td>
-                  <td><span className={`history-status status-${item.verdict.toLowerCase()}`}>{item.verdict === "REAL" ? "Likely credible" : "Review recommended"}</span></td>
+                  <td><strong>{item.title}</strong><span>{item.source_domain || "Direct / uploaded input"}</span></td>
+                  <td><span className="modality-pill">{(item.input_mode || "url").toUpperCase()}</span></td>
+                  <td><span className={`history-status status-${item.verdict.toLowerCase()}`}>{item.verdict === "REAL" ? "Likely credible" : item.verdict === "UNVERIFIED" ? "Insufficient signal" : "Review recommended"}</span></td>
                   <td>{Number(item.score).toFixed(1)}%</td>
                   <td>{new Date(item.created_at).toLocaleString()}</td>
                 </tr>

@@ -8,6 +8,7 @@ const languages = [
   { code: "en", label: "English" },
   { code: "ur", label: "اردو" },
   { code: "ps", label: "پښتو" },
+  { code: "roman", label: "Roman Urdu" },
 ];
 
 const translations = {
@@ -30,23 +31,31 @@ const translations = {
     private: "Private & secure", analysisType: "Analysis type", articleUrl: "Article URL", pasteText: "Paste text",
     articleLink: "ARTICLE LINK", articleText: "ARTICLE TEXT", urlPlaceholder: "https://news-site.com/article",
     textPlaceholder: "Paste the article text you want to check...", extractText: "We’ll extract the article text for you.",
-    supportsHttp: "Supports http & https", minChars: "At least 30 characters to get started.",
+    supportsHttp: "Supports http & https", minChars: "At least 30 characters to get started.", maxChars: "Maximum 50,000 characters.",
     chars: "characters", analyze: "Analyze credibility", analyzing: "Analyzing article…",
     modelNote: "Multilingual XLM-R model; language-specific validation is not documented. A helpful signal, not a final verdict.",
     resultTitle: "YOUR RESULTS", clarity: "Clarity starts here.", resultHelp: "Your analysis will appear here, with a credibility signal and confidence score.",
     clearVerdict: "Clear, easy-to-read verdict", articleContext: "Article context at a glance",
     inProgress: "ANALYSIS IN PROGRESS", closer: "Taking a closer look…", reviewing: "Our model is reviewing the article. This may take a moment.",
     complete: "ANALYSIS COMPLETE", credible: "Likely credible", misinformation: "Potential misinformation",
+    needMoreEvidence: "Not enough evidence for a verdict",
     realText: "The model found signals more consistent with reliable news.", fakeText: "The model found signals that may be associated with unreliable news.",
-    confidence: "Model confidence", article: "ARTICLE", disclaimer: "AI results can be wrong. Verify important claims with trusted sources.",
+    unverifiedText: "The model score is near its decision boundary. Check independent sources before drawing a conclusion.",
+    confidence: "Model score (not calibrated)", article: "ARTICLE", disclaimer: "AI results can be wrong. Verify important claims with trusted sources.",
     checkAnother: "Check another article", howHeading: "Simple to use. Easy to understand.",
     howKicker: "BUILT FOR A MORE INFORMED YOU", step1: "Share an article", step1Text: "Paste a news link or the text you’d like to check.",
     step2: "AI reviews the content", step2Text: "A language model looks for patterns in the article.",
     step3: "Get a credibility signal", step3Text: "See a clear result and its model confidence score.",
     footer: "Think critically. Share responsibly.", footerMeta: "An AI-powered research tool",
     selectArticleLanguage: "ARTICLE LANGUAGE", languageAuto: "Choose language", languageEnglish: "English",
-    languageUrdu: "Urdu", languagePashto: "Pashto", codeSent: "A verification code was sent to your email address.",
+    languageUrdu: "Urdu", languagePashto: "Pashto", languageRoman: "Roman Urdu / Pashto", codeSent: "A verification code was sent to your email address.",
     codeResent: "A new verification code was sent to your email address.",
+    imageTab: "Image / Screenshot", videoTab: "Video / Reel",
+    imageLabel: "NEWS SCREENSHOT OR TV TICKER", videoLabel: "UPLOAD VIDEO CLIP OR PASTE REEL URL",
+    imageHelp: "Supports PNG, JPG, WEBP up to 15 MB (Urdu/Pashto/English OCR + ELA forensics).",
+    videoHelp: "Upload MP4/WEBM/MOV (max 60 MB) or paste a YouTube/TikTok/Facebook Reel URL.",
+    videoUrlPlaceholder: "https://www.youtube.com/watch?v=... or TikTok/Reel link",
+    chooseImage: "Choose screenshot image", chooseVideo: "Choose video clip",
   },
   ur: {
     service: "مصنوعی ذہانت کا تجزیہ فعال ہے", how: "یہ کیسے کام کرتا ہے", eyebrow: "خبروں کو بہتر انداز میں سمجھیں",
@@ -67,23 +76,31 @@ const translations = {
     private: "محفوظ اور نجی", analysisType: "تجزیے کی قسم", articleUrl: "مضمون کا لنک", pasteText: "متن پیسٹ کریں",
     articleLink: "مضمون کا لنک", articleText: "مضمون کا متن", urlPlaceholder: "https://news-site.com/article",
     textPlaceholder: "وہ مضمون یہاں پیسٹ کریں جس کی جانچ کرنی ہے...", extractText: "ہم مضمون کا متن حاصل کریں گے۔",
-    supportsHttp: "http اور https دونوں", minChars: "کم از کم 30 حروف درکار ہیں۔",
+    supportsHttp: "http اور https دونوں", minChars: "کم از کم 30 حروف درکار ہیں۔", maxChars: "زیادہ سے زیادہ 50,000 حروف۔",
     chars: "حروف", analyze: "ساکھ کا تجزیہ کریں", analyzing: "مضمون کا تجزیہ جاری ہے…",
     modelNote: "کثیر لسانی XLM-R ماڈل؛ ہر زبان کے لیے توثیق دستیاب نہیں۔ یہ صرف ایک اشارہ ہے، حتمی فیصلہ نہیں۔",
     resultTitle: "آپ کے نتائج", clarity: "وضاحت یہاں سے شروع ہوتی ہے۔", resultHelp: "تجزیے کا نتیجہ اور اعتماد کا اسکور یہاں دکھایا جائے گا۔",
     clearVerdict: "واضح اور آسان نتیجہ", articleContext: "مضمون کا مختصر سیاق",
     inProgress: "تجزیہ جاری ہے", closer: "مزید باریک بینی سے دیکھ رہے ہیں…", reviewing: "ماڈل مضمون کا جائزہ لے رہا ہے۔ اس میں کچھ وقت لگ سکتا ہے۔",
     complete: "تجزیہ مکمل", credible: "غالباً قابلِ اعتماد", misinformation: "ممکنہ غلط معلومات",
+    needMoreEvidence: "فیصلے کے لیے کافی شواہد نہیں",
     realText: "ماڈل کو قابلِ اعتماد خبروں سے ملتے جلتے اشارے ملے۔", fakeText: "ماڈل کو غیر معتبر خبروں سے ملتے جلتے اشارے ملے۔",
-    confidence: "ماڈل کا اعتماد", article: "مضمون", disclaimer: "مصنوعی ذہانت کے نتائج غلط ہو سکتے ہیں۔ اہم دعووں کی معتبر ذرائع سے تصدیق کریں۔",
+    unverifiedText: "ماڈل کا اسکور فیصلے کی حد کے قریب ہے۔ نتیجہ نکالنے سے پہلے آزاد ذرائع دیکھیں۔",
+    confidence: "ماڈل اسکور (غیر کیلیبریٹڈ)", article: "مضمون", disclaimer: "مصنوعی ذہانت کے نتائج غلط ہو سکتے ہیں۔ اہم دعووں کی معتبر ذرائع سے تصدیق کریں۔",
     checkAnother: "دوسرے مضمون کی جانچ کریں", howHeading: "آسان استعمال، واضح نتیجہ۔",
     howKicker: "زیادہ باخبر رہنے کے لیے", step1: "مضمون شیئر کریں", step1Text: "خبری لنک یا مضمون کا متن پیسٹ کریں۔",
     step2: "مصنوعی ذہانت جائزہ لے گی", step2Text: "ماڈل مضمون میں مختلف نمونے تلاش کرتا ہے۔",
     step3: "ساکھ کا اشارہ حاصل کریں", step3Text: "واضح نتیجہ اور اعتماد کا اسکور دیکھیں۔",
     footer: "تنقیدی سوچیں، ذمہ داری سے شیئر کریں۔", footerMeta: "مصنوعی ذہانت پر مبنی تحقیقی ٹول",
     selectArticleLanguage: "مضمون کی زبان", languageAuto: "زبان منتخب کریں", languageEnglish: "انگریزی",
-    languageUrdu: "اردو", languagePashto: "پشتو", codeSent: "تصدیقی کوڈ آپ کے ای میل پتے پر بھیج دیا گیا ہے۔",
+    languageUrdu: "اردو", languagePashto: "پشتو", languageRoman: "رومن اردو", codeSent: "تصدیقی کوڈ آپ کے ای میل پتے پر بھیج دیا گیا ہے۔",
     codeResent: "نیا تصدیقی کوڈ آپ کے ای میل پتے پر بھیج دیا گیا ہے۔",
+    imageTab: "تصویر / اسکرین شاٹ", videoTab: "ویڈیو / ریل",
+    imageLabel: "خبر کا اسکرین شاٹ یا ٹی وی ٹکر", videoLabel: "ویڈیو اپ لوڈ کریں یا ریل لنک پیسٹ کریں",
+    imageHelp: "PNG، JPG، WEBP (15 MB تک) — اردو/پشتو/انگریزی OCR اور ELA فورنزکس۔",
+    videoHelp: "MP4/WEBM/MOV اپ لوڈ کریں یا YouTube/TikTok/Facebook ریل لنک پیسٹ کریں۔",
+    videoUrlPlaceholder: "https://www.youtube.com/watch?v=... یا TikTok/Reel لنک",
+    chooseImage: "تصویر منتخب کریں", chooseVideo: "ویڈیو منتخب کریں",
   },
   ps: {
     service: "د مصنوعي ځیرکتیا شننه فعاله ده", how: "دا څنګه کار کوي", eyebrow: "خبرونه په روښانه توګه وپېژنئ",
@@ -104,23 +121,76 @@ const translations = {
     private: "خوندي او شخصي", analysisType: "د شننې ډول", articleUrl: "د مقالې لینک", pasteText: "متن ونښلوئ",
     articleLink: "د مقالې لینک", articleText: "د مقالې متن", urlPlaceholder: "https://news-site.com/article",
     textPlaceholder: "د ارزونې لپاره د مقالې متن دلته ونښلوئ...", extractText: "موږ به د مقالې متن راوباسو.",
-    supportsHttp: "http او https ملاتړ کوي", minChars: "لږ تر لږه ۳۰ توري اړین دي.",
+    supportsHttp: "http او https ملاتړ کوي", minChars: "لږ تر لږه ۳۰ توري اړین دي.", maxChars: "تر ټولو زیات ۵۰٬۰۰۰ توري.",
     chars: "توري", analyze: "اعتبار وارزوئ", analyzing: "د مقالې شننه روانه ده…",
     modelNote: "څو ژبی XLM-R ماډل؛ د ژبو ځانګړې ارزونه نه ده خپره شوې. دا یوازې یوه نښه ده، وروستۍ پرېکړه نه ده.",
     resultTitle: "ستاسو پایلې", clarity: "روښانتیا له دې ځایه پیلېږي.", resultHelp: "د شننې پایله او د باور کچه به دلته ښکاره شي.",
     clearVerdict: "روښانه او اسانه پایله", articleContext: "د مقالې لنډه زمینه",
     inProgress: "شننه روانه ده", closer: "په غور یې څېړو…", reviewing: "ماډل د مقالې ارزونه کوي. لږ وخت نیولی شي.",
     complete: "شننه بشپړه شوه", credible: "ښایي د باور وړ وي", misinformation: "احتمالي ناسم معلومات",
+    needMoreEvidence: "د پرېکړې لپاره کافي شواهد نشته",
     realText: "ماډل د باوري خبرونو په څېر نښې وموندلې.", fakeText: "ماډل د نامعتبر خبرونو په څېر نښې وموندلې.",
-    confidence: "د ماډل د باور کچه", article: "مقاله", disclaimer: "د مصنوعي ځیرکتیا پایلې ناسمې کېدای شي. مهمې ادعاوې له باوري سرچینو سره تایید کړئ.",
+    unverifiedText: "د ماډل نمره د پرېکړې پولې ته نږدې ده. تر پایلې مخکې خپلواک باوري سرچینې وګورئ.",
+    confidence: "د ماډل نمره (نه ده کالیبره شوې)", article: "مقاله", disclaimer: "د مصنوعي ځیرکتیا پایلې ناسمې کېدای شي. مهمې ادعاوې له باوري سرچینو سره تایید کړئ.",
     checkAnother: "بله مقاله وڅېړئ", howHeading: "کارول یې اسانه دي، پایله یې روښانه ده.",
     howKicker: "د لا باخبره اوسېدو لپاره", step1: "یوه مقاله شریکه کړئ", step1Text: "د خبر لینک یا د مقالې متن ونښلوئ.",
     step2: "مصنوعي ځیرکتیا یې ارزوي", step2Text: "ژبنی ماډل په مقاله کې بېلابېلې نښې لټوي.",
     step3: "د اعتبار نښه ترلاسه کړئ", step3Text: "روښانه پایله او د باور کچه وګورئ.",
     footer: "انتقادي فکر وکړئ، په مسؤلیت یې شریک کړئ.", footerMeta: "د مصنوعي ځیرکتیا څېړنیزه وسیله",
     selectArticleLanguage: "د مقالې ژبه", languageAuto: "ژبه وټاکئ", languageEnglish: "انګلیسي",
-    languageUrdu: "اردو", languagePashto: "پښتو", codeSent: "د تایید کوډ ستاسو برېښنالیک ته ولېږل شو.",
+    languageUrdu: "اردو", languagePashto: "پښتو", languageRoman: "رومن اردو / پښتو", codeSent: "د تایید کوډ ستاسو برېښنالیک ته ولېږل شو.",
     codeResent: "نوی تایید کوډ ستاسو برېښنالیک ته ولېږل شو.",
+    imageTab: "انځور / سکرین‌شاټ", videoTab: "ویډیو / ریل",
+    imageLabel: "د خبر سکرین‌شاټ یا ټلویزیوني پټه", videoLabel: "ویډیو پورته کړئ یا د ریل لینک ولیکئ",
+    imageHelp: "PNG، JPG، WEBP تر 15 MB پورې (OCR + ELA فورنزکس).",
+    videoHelp: "MP4/WEBM/MOV پورته کړئ یا د YouTube/TikTok/Facebook لینک ونښلوئ.",
+    videoUrlPlaceholder: "https://www.youtube.com/watch?v=... یا TikTok/Reel لینک",
+    chooseImage: "انځور وټاکئ", chooseVideo: "ویډیو وټاکئ",
+  },
+  roman: {
+    service: "Multimodal AI engine online", how: "Kaise kaam karta hai", eyebrow: "Har khabar ki tehqeeq",
+    headline: "Surkhiyon ke peeche", headlineEnd: "haqeeqat dekhein.", hero: "URL, text, screenshot, aur video clips ka English, Urdu, Pashto aur Roman Urdu mein AI + Live RAG tajziya karein.",
+    welcome: "Khush aamdeed", createAccount: "Naya account banayein", verifyTitle: "Email verify karein",
+    signInHelp: "Khabar check karne ke liye sign in karein.", registerHelp: "Account banayein aur multimodal verification shuru karein.",
+    forgotPassword: "Password bhool gaye?", forgotHelp: "Apna email likhein; reset code bheja jayega.",
+    resetPassword: "Password reset karein", resetHelp: "6-hindso ka code aur naya password likhein.",
+    sendResetCode: "Reset code bhejein", resendResetCode: "Dobara bhejein",
+    newPassword: "Naya password", resetRequestSent: "Agar account mojood hai to email check karein.",
+    passwordResetDone: "Password reset ho gaya. Ab sign in karein.",
+    showPassword: "Dikhayein", hidePassword: "Chhupayein",
+    verifyHelp: "Email par bheja gaya 6-digit code likhein:", email: "Email address", password: "Password",
+    mobile: "Mobile (optional)", code: "Verification code", signIn: "Sign in", signUp: "Account banayein",
+    verify: "Verify karein", resend: "Dobara code bhejein", needAccount: "Naye user hain? Account banayein",
+    haveAccount: "Pehle se account hai? Sign in karein", backToLogin: "Sign in par wapas", signOut: "Sign out",
+    chooseLanguage: "Interface language", startAnalysis: "TAJZIYA SHURU KAREIN", analyzerTitle: "Aap kya check karna chahte hain?",
+    private: "Mehfooz aur niji", analysisType: "Input mode", articleUrl: "Article URL", pasteText: "Text paste karein",
+    articleLink: "ARTICLE LINK", articleText: "KHABAR KA TEXT", urlPlaceholder: "https://news-site.com/article",
+    textPlaceholder: "Yahan news ya WhatsApp forward paste karein...", extractText: "Hum khabar ka text khud nikalenge.",
+    supportsHttp: "http aur https dono", minChars: "Kam az kam 30 huroof likhein.", maxChars: "Zyada se zyada 50,000 huroof.",
+    chars: "huroof", analyze: "Credibility check karein", analyzing: "Multimodal tajziya jari hai…",
+    modelNote: "XLM-RoBERTa + Whisper ASR + ELA Forensics + Live Agentic RAG.",
+    resultTitle: "AAP KE NATAIJ", clarity: "Wazahat yahan se shuru hoti hai.", resultHelp: "AI score, XAI keywords, forensics aur live RAG citations yahan nazar aayenge.",
+    clearVerdict: "Saaf nateeja aur confidence", articleContext: "RAG saboot aur source links",
+    inProgress: "TAJZIYA JARI HAI", closer: "Bareeki se jaanch ho rahi hai…", reviewing: "Model aur Live RAG saboot check kar rahe hain.",
+    complete: "TAJZIYA MUKAMMAL", credible: "Qabil-e-aitamad lagti hai", misinformation: "Mumkina ghalat khabar",
+    needMoreEvidence: "Yaqeeni faislay ke liye kafi saboot nahi",
+    realText: "Model ko credible khabar jaise isharay mile.", fakeText: "Model ko ghalat ya sensational khabar jaise isharay mile.",
+    unverifiedText: "Model score faislay ki had ke qareeb hai. Nateeja nikalne se pehle azad sources check karein.",
+    confidence: "Model score (calibrated nahi)", article: "KHABAR", disclaimer: "AI ke nataij ghalat ho sakte hain; source links zaroor check karein.",
+    checkAnother: "Doosri khabar check karein", howHeading: "Asaan istemal, mukammal saboot.",
+    howKicker: "MULTIMODAL + MULTILINGUAL FACT CHECK", step1: "URL, Text, Image ya Video dein", step1Text: "Kisi bhi WhatsApp screenshot, TikTok clip ya news link ko upload karein.",
+    step2: "OCR, Whisper & ELA Forensics", step2Text: "System text extract karke visual tampering aur audio check karta hai.",
+    step3: "Live RAG & XAI Wazahat", step3Text: "BBC, Dawn, Reuters waghera se cross-check karke source links dikhata hai.",
+    footer: "Tehqeeq ke baad share karein.", footerMeta: "Multimodal AI Research Platform",
+    selectArticleLanguage: "KHABAR KI ZABAN", languageAuto: "Zaban chunein", languageEnglish: "English",
+    languageUrdu: "Urdu", languagePashto: "Pashto", languageRoman: "Roman Urdu / Script", codeSent: "Verification code email par bhej diya gaya hai.",
+    codeResent: "Naya verification code bhej diya gaya hai.",
+    imageTab: "Image / Screenshot", videoTab: "Video / Reel",
+    imageLabel: "NEWS SCREENSHOT YA TV TICKER", videoLabel: "VIDEO UPLOAD KAREIN YA REEL URL PASTE KAREIN",
+    imageHelp: "PNG, JPG, WEBP (15 MB tak) — Urdu/Pashto/English OCR aur ELA forensics.",
+    videoHelp: "MP4/WEBM/MOV upload karein ya YouTube/TikTok/Facebook Reel link dein.",
+    videoUrlPlaceholder: "https://www.youtube.com/watch?v=... ya TikTok/Reel link",
+    chooseImage: "Screenshot image chunein", chooseVideo: "Video clip chunein",
   },
 };
 
@@ -129,6 +199,8 @@ function Icon({ name, size = 20 }) {
     shield: <><path d="M12 3 20 6v5.5c0 5-3.4 8.1-8 9.5-4.6-1.4-8-4.5-8-9.5V6l8-3Z" /><path d="m9 12 2 2 4-4" /></>,
     link: <><path d="M10 13a5 5 0 0 0 7.1 0l2-2A5 5 0 0 0 12 3.9l-1.1 1.1" /><path d="M14 11a5 5 0 0 0-7.1 0l-2 2A5 5 0 0 0 12 20.1l1.1-1.1" /></>,
     file: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" /><path d="M14 2v6h6M8 13h8M8 17h8" /></>,
+    image: <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="m21 15-5-5L5 20" /></>,
+    video: <><rect x="2" y="5" width="15" height="14" rx="2" /><path d="m17 10 5-3v10l-5-3Z" /></>,
     arrow: <><path d="M5 12h14M13 6l6 6-6 6" /></>,
     spark: <><path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3Z" /><path d="m19 14 1.1 2.1L22 17l-1.9.9L19 20l-1.1-2.1L16 17l1.9-.9L19 14Z" /></>,
     check: <path d="m5 12 4 4L19 6" />,
@@ -155,6 +227,10 @@ function App() {
   const [articleLanguage, setArticleLanguage] = useState("en");
   const [url, setUrl] = useState("");
   const [text, setText] = useState("");
+  const [imageFile, setImageFile] = useState(null);
+  const [imagePreviewUrl, setImagePreviewUrl] = useState("");
+  const [videoFile, setVideoFile] = useState(null);
+  const [videoUrl, setVideoUrl] = useState("");
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -162,10 +238,20 @@ function App() {
   const t = translations[language] || translations.en;
 
   useEffect(() => {
-    document.documentElement.lang = language;
-    document.documentElement.dir = language === "en" ? "ltr" : "rtl";
+    document.documentElement.lang = language === "roman" ? "en" : language;
+    document.documentElement.dir = language === "ur" || language === "ps" ? "rtl" : "ltr";
     localStorage.setItem("misinfo-language", language);
   }, [language]);
+
+  useEffect(() => {
+    if (!imageFile) {
+      setImagePreviewUrl("");
+      return;
+    }
+    const objectUrl = URL.createObjectURL(imageFile);
+    setImagePreviewUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [imageFile]);
 
   useEffect(() => {
     if (!token) return;
@@ -236,7 +322,13 @@ function App() {
         saveSession(data);
       }
     } catch (requestError) {
-      if (requestError.code === "email_not_verified") setAuthMode("verify");
+      if (requestError.code === "email_not_verified") {
+        setAuthMode("verify");
+        if (requestError.verificationCodeSent) {
+          setAuthMessage(requestError.message);
+          return;
+        }
+      }
       setAuthError(requestError.message);
     } finally {
       setAuthLoading(false);
@@ -291,8 +383,13 @@ function App() {
   const activeValue = mode === "url" ? url : text;
   const canAnalyze = mode === "url"
     ? /^https?:\/\/\S+\.\S+/i.test(url.trim())
-    : text.trim().length >= 30;
+    : mode === "text"
+      ? text.trim().length >= 30
+      : mode === "image"
+        ? Boolean(imageFile)
+        : Boolean(videoFile || /^https?:\/\/\S+\.\S+/i.test(videoUrl.trim()));
   const isReal = result?.verdict === "REAL";
+  const isUnverified = result?.verdict === "UNVERIFIED";
 
   async function analyze(event) {
     event.preventDefault();
@@ -301,13 +398,35 @@ function App() {
     setResult(null);
     setLoading(true);
     try {
-      const analysisResult = await apiRequest("analyze", {
-        method: "POST",
-        token,
-        body: mode === "url"
-          ? { url: activeValue.trim(), language: articleLanguage }
-          : { text: activeValue.trim(), language: articleLanguage },
-      });
+      let analysisResult;
+      if (mode === "image") {
+        const formData = new FormData();
+        formData.append("file", imageFile);
+        formData.append("language", articleLanguage);
+        analysisResult = await apiRequest("analyze/image", {
+          method: "POST",
+          token,
+          body: formData,
+        });
+      } else if (mode === "video") {
+        const formData = new FormData();
+        if (videoFile) formData.append("file", videoFile);
+        if (videoUrl.trim()) formData.append("video_url", videoUrl.trim());
+        formData.append("language", articleLanguage);
+        analysisResult = await apiRequest("analyze/video", {
+          method: "POST",
+          token,
+          body: formData,
+        });
+      } else {
+        analysisResult = await apiRequest("analyze", {
+          method: "POST",
+          token,
+          body: mode === "url"
+            ? { url: activeValue.trim(), language: articleLanguage }
+            : { text: activeValue.trim(), language: articleLanguage },
+        });
+      }
       setResult(analysisResult);
     } catch (requestError) {
       if (requestError.message.toLowerCase().includes("session") || requestError.message.toLowerCase().includes("sign in")) {
@@ -364,6 +483,7 @@ function App() {
             <>
               <button className={`nav-button ${view === "analyzer" ? "active" : ""}`} type="button" onClick={() => setView("analyzer")}>Analyzer</button>
               <button className={`nav-button ${view === "dashboard" ? "active" : ""}`} type="button" onClick={() => setView("dashboard")}>Dashboard</button>
+              <ChatAssistant token={token} currentAnalysis={result} language={language} onUnauthorized={signOut} />
               <span className="account-email">{user.email}</span>
               <button className="sign-out-button" type="button" onClick={signOut}>{t.signOut}</button>
             </>
@@ -471,28 +591,65 @@ function App() {
                 <span className="secure-note"><Icon name="shield" size={15} /> {t.private}</span>
               </div>
               <div className="mode-tabs" role="tablist" aria-label={t.analysisType}>
-                <button type="button" className={mode === "url" ? "mode-tab active" : "mode-tab"} onClick={() => changeMode("url")} role="tab" aria-selected={mode === "url"}><Icon name="link" size={17} /> {t.articleUrl}</button>
-                <button type="button" className={mode === "text" ? "mode-tab active" : "mode-tab"} onClick={() => changeMode("text")} role="tab" aria-selected={mode === "text"}><Icon name="file" size={17} /> {t.pasteText}</button>
+                <button type="button" className={mode === "url" ? "mode-tab active" : "mode-tab"} onClick={() => changeMode("url")} role="tab" aria-selected={mode === "url"}><Icon name="link" size={16} /> {t.articleUrl}</button>
+                <button type="button" className={mode === "text" ? "mode-tab active" : "mode-tab"} onClick={() => changeMode("text")} role="tab" aria-selected={mode === "text"}><Icon name="file" size={16} /> {t.pasteText}</button>
+                <button type="button" className={mode === "image" ? "mode-tab active" : "mode-tab"} onClick={() => changeMode("image")} role="tab" aria-selected={mode === "image"}><Icon name="image" size={16} /> {t.imageTab}</button>
+                <button type="button" className={mode === "video" ? "mode-tab active" : "mode-tab"} onClick={() => changeMode("video")} role="tab" aria-selected={mode === "video"}><Icon name="video" size={16} /> {t.videoTab}</button>
               </div>
               <form onSubmit={analyze}>
-                <label className="input-label" htmlFor={mode === "url" ? "article-url" : "article-text"}>{mode === "url" ? t.articleLink : t.articleText}</label>
+                <label className="input-label" htmlFor={mode === "url" ? "article-url" : mode === "text" ? "article-text" : mode === "image" ? "image-upload" : "video-upload"}>
+                  {mode === "url" ? t.articleLink : mode === "text" ? t.articleText : mode === "image" ? t.imageLabel : t.videoLabel}
+                </label>
                 {mode === "url" ? (
                   <div className="url-field">
                     <Icon name="link" size={18} />
                     <input id="article-url" type="url" inputMode="url" placeholder={t.urlPlaceholder} value={url} onChange={(event) => setUrl(event.target.value)} autoComplete="url" />
                     {url && <button className="clear-button" type="button" onClick={() => setUrl("")} aria-label="Clear URL">×</button>}
                   </div>
+                ) : mode === "text" ? (
+                  <textarea id="article-text" placeholder={t.textPlaceholder} value={text} onChange={(event) => setText(event.target.value)} rows={5} maxLength={50000} />
+                ) : mode === "image" ? (
+                  <div className="upload-dropzone">
+                    <input
+                      id="image-upload"
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/bmp"
+                      onChange={(event) => setImageFile(event.target.files?.[0] || null)}
+                    />
+                    {imagePreviewUrl && (
+                      <div className="upload-preview">
+                        <img src={imagePreviewUrl} alt="Uploaded news screenshot preview" />
+                        <span>{imageFile?.name}</span>
+                      </div>
+                    )}
+                  </div>
                 ) : (
-                  <textarea id="article-text" placeholder={t.textPlaceholder} value={text} onChange={(event) => setText(event.target.value)} rows={5} />
+                  <div className="video-input-stack">
+                    <div className="upload-dropzone">
+                      <input
+                        id="video-upload"
+                        type="file"
+                        accept="video/mp4,video/webm,video/quicktime,video/x-matroska,video/x-msvideo"
+                        onChange={(event) => setVideoFile(event.target.files?.[0] || null)}
+                      />
+                      {videoFile && <p className="upload-filename">Selected clip: <strong>{videoFile.name}</strong></p>}
+                    </div>
+                    <div className="url-field">
+                      <Icon name="video" size={18} />
+                      <input id="video-url" type="url" inputMode="url" placeholder={t.videoUrlPlaceholder} value={videoUrl} onChange={(event) => setVideoUrl(event.target.value)} />
+                      {videoUrl && <button className="clear-button" type="button" onClick={() => setVideoUrl("")} aria-label="Clear video URL">×</button>}
+                    </div>
+                  </div>
                 )}
                 <label className="input-label language-label" htmlFor="article-language">{t.selectArticleLanguage}</label>
                 <select id="article-language" className="article-language-select" value={articleLanguage} onChange={(event) => setArticleLanguage(event.target.value)}>
                   <option value="en">{t.languageEnglish}</option>
                   <option value="ur">{t.languageUrdu}</option>
                   <option value="ps">{t.languagePashto}</option>
+                  <option value="roman">{t.languageRoman}</option>
                 </select>
                 <div className="input-hint">
-                  {mode === "url" ? <><span>{t.extractText}</span><span>{t.supportsHttp}</span></> : <><span>{t.minChars}</span><span>{text.trim().length} {t.chars}</span></>}
+                  {mode === "url" ? <><span>{t.extractText}</span><span>{t.supportsHttp}</span></> : mode === "text" ? <><span>{t.minChars} {t.maxChars}</span><span>{text.trim().length} {t.chars}</span></> : mode === "image" ? <span>{t.imageHelp}</span> : <span>{t.videoHelp}</span>}
                 </div>
                 {error && <div className="error-message" role="alert"><Icon name="alert" size={17} />{error}</div>}
                 <button className="analyze-button" type="submit" disabled={!canAnalyze || loading}>
@@ -502,7 +659,7 @@ function App() {
               <div className="model-note"><span className="model-dot" /> {t.modelNote}</div>
             </div>
 
-            <aside className={`result-card ${result ? (isReal ? "has-result real-result" : "has-result fake-result") : ""}`} aria-live="polite">
+            <aside className={`result-card ${result ? `has-result ${isReal ? "real-result" : isUnverified ? "unverified-result" : "fake-result"}` : ""}`} aria-live="polite">
               {!result && !loading && (
                 <div className="empty-result">
                   <div className="empty-illustration"><span className="orbit orbit-one" /><span className="orbit orbit-two" /><span className="empty-icon"><Icon name="shield" size={31} /></span><span className="sparkle sparkle-one">✳</span><span className="sparkle sparkle-two">✦</span></div>
@@ -513,11 +670,11 @@ function App() {
               {loading && <div className="loading-result"><div className="loading-ring"><Icon name="spark" size={27} /></div><span className="section-kicker">{t.inProgress}</span><h2>{t.closer}</h2><p>{t.reviewing}</p><div className="loading-bars"><span /><span /><span /></div></div>}
               {result && (
                 <div className="verdict-result">
-                  <div className={`verdict-icon ${isReal ? "positive" : "negative"}`}><Icon name={isReal ? "check" : "alert"} size={25} /></div>
-                  <span className="section-kicker">{t.complete}</span><h2>{isReal ? t.credible : t.misinformation}</h2>
-                  <p className="verdict-description">{isReal ? t.realText : t.fakeText}</p>
+                  <div className={`verdict-icon ${isReal ? "positive" : isUnverified ? "neutral" : "negative"}`}><Icon name={isReal ? "check" : "alert"} size={25} /></div>
+                  <span className="section-kicker">{t.complete}</span><h2>{isReal ? t.credible : isUnverified ? t.needMoreEvidence : t.misinformation}</h2>
+                  <p className="verdict-description">{isReal ? t.realText : isUnverified ? t.unverifiedText : t.fakeText}</p>
                   <div className="confidence-box"><div className="confidence-label"><span>{t.confidence}</span><strong>{Number(result.confidence).toFixed(1)}%</strong></div><div className="confidence-track"><span style={{ width: `${Math.min(100, Math.max(0, Number(result.confidence)))}%` }} /></div></div>
-                  <AnalysisBreakdown result={result} />
+                  <AnalysisBreakdown result={result} language={language} />
                   {result.title && <div className="article-context"><span className="input-label">{t.article}</span><strong>{result.title}</strong>{result.excerpt && <p>{result.excerpt}</p>}</div>}
                   <button className="check-another" type="button" onClick={exportPdfReport}>Export PDF audit report</button>
                   <div className="disclaimer"><Icon name="spark" size={15} /> {t.disclaimer}</div>
@@ -539,7 +696,6 @@ function App() {
       )}
 
       <footer className="footer"><a className="brand footer-brand" href="/"><span className="brand-mark"><Icon name="shield" size={18} /></span><span className="brand-name">Misinformation <span>Buster</span></span></a><p>{t.footer}</p><span className="footer-meta">{t.footerMeta}</span></footer>
-      {user && <ChatAssistant token={token} currentAnalysis={result} language={language} onUnauthorized={signOut} />}
     </div>
   );
 }

@@ -12,7 +12,7 @@ const copy = {
     send: "Send message",
     thinking: "Thinking...",
     clear: "New chat",
-    privacy: "Your messages and current analysis are sent to OpenAI to generate replies. Chats are not saved by this app.",
+    privacy: "Your messages and current analysis are sent to Gemini to generate replies. Chats are not saved by this app.",
     error: "The assistant could not reply. Please try again.",
   },
   ur: {
@@ -25,7 +25,7 @@ const copy = {
     send: "پیغام بھیجیں",
     thinking: "سوچ رہا ہے...",
     clear: "نئی گفتگو",
-    privacy: "جواب کے لیے آپ کے پیغامات اور موجودہ تجزیہ OpenAI کو بھیجے جاتے ہیں۔ یہ ایپ گفتگو محفوظ نہیں کرتی۔",
+    privacy: "جواب کے لیے آپ کے پیغامات اور موجودہ تجزیہ Gemini کو بھیجے جاتے ہیں۔ یہ ایپ گفتگو محفوظ نہیں کرتی۔",
     error: "معاون جواب نہیں دے سکا۔ دوبارہ کوشش کریں۔",
   },
   ps: {
@@ -38,8 +38,21 @@ const copy = {
     send: "پیغام واستوئ",
     thinking: "فکر کوي...",
     clear: "نوې خبرې",
-    privacy: "ستاسو پیغامونه او اوسنی تحلیل د ځواب جوړولو لپاره OpenAI ته لېږل کېږي. دا اپ خبرې نه ساتي.",
+    privacy: "ستاسو پیغامونه او اوسنی تحلیل د ځواب جوړولو لپاره Gemini ته لېږل کېږي. دا اپ خبرې نه ساتي.",
     error: "مرستیال ځواب ورنه کړ. بیا هڅه وکړئ.",
+  },
+  roman: {
+    open: "AI Assistant kholein",
+    close: "Assistant band karein",
+    title: "News Assistant",
+    subtitle: "Apne tajziye ya fake news ke baray mein poochein",
+    welcome: "Main aap ke tajziye, ELA image forensics, video transcript, aur live RAG saboot ki wazahat kar sakta hoon.",
+    placeholder: "Apna sawal likhein...",
+    send: "Bhejein",
+    thinking: "Soch raha hai...",
+    clear: "Nayi chat",
+    privacy: "Jawab ke liye aap ke messages aur current analysis Gemini ko bheje jaate hain.",
+    error: "Assistant jawab nahi de saka. Dobara koshish karein.",
   },
 };
 
@@ -51,12 +64,15 @@ function analysisContextFrom(result) {
     score: result.score,
     risk_level: result.risk_level,
     language: result.language,
+    input_mode: result.input_mode || "text",
     title: result.title || null,
     excerpt: result.excerpt || null,
     source_domain: result.source_domain || null,
     flagged_sentences: (result.flagged_sentences || [])
       .map((item) => item.sentence)
       .slice(0, 8),
+    xai_summary: result.xai_summary || null,
+    rag_verdict: result.rag_verdict || null,
   };
 }
 
@@ -115,10 +131,10 @@ export default function ChatAssistant({ token, currentAnalysis, language = "en",
   }
 
   return (
-    <div className="chat-assistant" dir={language === "en" ? "ltr" : "rtl"}>
+    <div className="chat-assistant" dir={language === "ur" || language === "ps" ? "rtl" : "ltr"}>
       {open && (
         <section className="chat-panel" id="news-assistant-panel" aria-label={t.title}>
-          <header className="chat-header">
+          <div className="chat-header">
             <div>
               <strong>{t.title}</strong>
               <span>{t.subtitle}</span>
@@ -127,7 +143,7 @@ export default function ChatAssistant({ token, currentAnalysis, language = "en",
               <button type="button" className="chat-text-button" onClick={startNewChat} disabled={loading}>{t.clear}</button>
               <button type="button" className="chat-close-button" onClick={() => setOpen(false)} aria-label={t.close}>×</button>
             </div>
-          </header>
+          </div>
           <div className="chat-messages" aria-live="polite">
             {messages.length === 0 && <p className="chat-welcome">{t.welcome}</p>}
             {messages.map((message, index) => (
@@ -168,6 +184,7 @@ export default function ChatAssistant({ token, currentAnalysis, language = "en",
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5Z" />
         </svg>
+        <span className="chat-launcher-label">Chatbot</span>
       </button>
     </div>
   );

@@ -18,11 +18,11 @@ from pathlib import Path
 from threading import Lock
 from typing import Literal
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 from xml.sax.saxutils import escape
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException
+from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -30,6 +30,18 @@ from fastapi.staticfiles import StaticFiles
 from newspaper import Article
 from pydantic import BaseModel, Field, model_validator
 from transformers import pipeline
+
+from image_verifier import analyze_image_forensics, extract_text_from_image
+from gemini_client import generate
+from rag_pipeline import run_live_rag_verification
+from url_scraper import extract_article, is_likely_video_url
+from video_verifier import verify_video_bytes, verify_video_url
+from xai_explainer import (
+    analyze_sentiment as xai_analyze_sentiment,
+    clickbait_index as xai_clickbait_index,
+    explain_prediction,
+    find_flagged_sentences as xai_find_flagged_sentences,
+)
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -70,26 +82,34 @@ OTP_LIFETIME_SECONDS = 10 * 60
 OTP_RESEND_INTERVAL_SECONDS = 60
 OTP_MAX_ATTEMPTS = 5
 MODEL_ID = "desirekkorda/multilingual-fake-news-xlmr-v3"
+MIN_VERDICT_CONFIDENCE = 60.0
+MAX_ANALYSIS_CHARS = 50_000
+MODEL_CHUNK_TOKENS = 448
+MODEL_CHUNK_OVERLAP = 64
 classifier = pipeline("text-classification", model=MODEL_ID)
 analysis_cache = {}
 cache_lock = Lock()
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
+SupportedLanguage = Literal["en", "ur", "ps", "roman"]
+MAX_IMAGE_BYTES = 15 * 1024 * 1024
+
+
 class ArticleTextRequest(BaseModel):
     text: str
-    language: Literal["en", "ur", "ps"] = "en"
+    language: SupportedLanguage = "en"
 
 
 class URLRequest(BaseModel):
     url: str
-    language: Literal["en", "ur", "ps"] = "en"
+    language: SupportedLanguage = "en"
 
 
 class UnifiedAnalysisRequest(BaseModel):
     url: str | None = None
     text: str | None = None
-    language: Literal["en", "ur", "ps"] = "en"
+    language: SupportedLanguage = "en"
 
     @model_validator(mode="after")
     def require_one_input(self):
@@ -108,20 +128,23 @@ class ChatMessage(BaseModel):
 
 
 class ChatAnalysisContext(BaseModel):
-    verdict: Literal["REAL", "FAKE"]
+    verdict: Literal["REAL", "FAKE", "UNVERIFIED"]
     confidence: float = Field(ge=0, le=100)
     score: float = Field(ge=0, le=100)
     risk_level: Literal["low", "medium", "high"]
-    language: Literal["en", "ur", "ps"]
+    language: SupportedLanguage
+    input_mode: Literal["url", "text", "image", "video"] = "text"
     title: str | None = Field(default=None, max_length=200)
     excerpt: str | None = Field(default=None, max_length=500)
     source_domain: str | None = Field(default=None, max_length=255)
     flagged_sentences: list[str] = Field(default_factory=list, max_length=8)
+    xai_summary: str | None = Field(default=None, max_length=1000)
+    rag_verdict: str | None = Field(default=None, max_length=40)
 
 
 class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1, max_length=12)
-    language: Literal["en", "ur", "ps"] = "en"
+    language: SupportedLanguage = "en"
     current_analysis: ChatAnalysisContext | None = None
 
     @model_validator(mode="after")
@@ -137,9 +160,69 @@ class FlaggedSentence(BaseModel):
     reasons: list[str]
 
 
+class FactCheckResult(BaseModel):
+    claim_text: str
+    rating: str
+    publisher: str | None = None
+    review_date: str | None = None
+    url: str | None = None
+
+
+class HighlightedToken(BaseModel):
+    token: str
+    weight: float
+    impact: Literal["fake_indicator", "credible_indicator"]
+    reason: str
+
+
+class RagEvidenceItem(BaseModel):
+    title: str
+    snippet: str
+    url: str
+    source: str
+    is_trusted_outlet: bool
+    similarity_score: float
+    provider: str
+
+
+class ImageForensicsResponse(BaseModel):
+    tampering_score: float
+    tampering_risk: Literal["low", "medium", "high"]
+    mean_ela: float
+    max_ela: float
+    regional_ela_variance: float
+    width: int
+    height: int
+    image_format: str
+    software_tag: str | None = None
+    metadata_warnings: list[str] = Field(default_factory=list)
+    forensic_findings: list[str] = Field(default_factory=list)
+    ela_heatmap_data_url: str | None = None
+    channel_branding: str | None = None
+    ocr_engine: str | None = None
+
+
+class VideoKeyframeResponse(BaseModel):
+    timestamp_sec: float
+    thumbnail_data_url: str
+    ocr_text: str | None = None
+    channel_branding: str | None = None
+
+
+class VideoAnalysisResponse(BaseModel):
+    transcript: str
+    on_screen_text: str
+    asr_engine: str
+    duration_sec: float | None = None
+    channel_branding: str | None = None
+    audio_visual_notes: list[str] = Field(default_factory=list)
+    keyframes: list[VideoKeyframeResponse] = Field(default_factory=list)
+
+
 class AnalysisResponse(BaseModel):
     analysis_id: int | None = None
-    verdict: Literal["REAL", "FAKE"]
+    input_mode: Literal["url", "text", "image", "video"] = "text"
+    verdict: Literal["REAL", "FAKE", "UNVERIFIED"]
     confidence: float
     score: float
     risk_level: Literal["low", "medium", "high"]
@@ -149,10 +232,26 @@ class AnalysisResponse(BaseModel):
     flagged_sentences: list[FlaggedSentence]
     categories: list[str]
     explainability_notice: str
-    language: Literal["en", "ur", "ps"]
+    chunks_analyzed: int
+    fact_check_status: Literal[
+        "not_configured", "not_queried", "matches_found", "no_matches", "lookup_failed"
+    ]
+    fact_check_message: str
+    fact_checks: list[FactCheckResult]
+    language: SupportedLanguage
     title: str | None = None
     excerpt: str | None = None
     source_domain: str | None = None
+    extracted_text: str | None = None
+    xai_summary: str = ""
+    highlighted_tokens: list[HighlightedToken] = Field(default_factory=list)
+    rag_verdict: Literal["SUPPORTED", "CONTRADICTED", "UNVERIFIED", "NOT_QUERIED"] = "NOT_QUERIED"
+    rag_corroboration_score: float = 0.0
+    rag_explanation: str = ""
+    rag_evidence: list[RagEvidenceItem] = Field(default_factory=list)
+    image_forensics: ImageForensicsResponse | None = None
+    video_analysis: VideoAnalysisResponse | None = None
+    scraper_meta: dict | None = None
 
 
 class RegisterRequest(BaseModel):
@@ -237,6 +336,9 @@ def initialize_database() -> None:
                 clickbait_index REAL NOT NULL,
                 domain_trust_score REAL,
                 flagged_sentences TEXT NOT NULL,
+                fact_check_status TEXT NOT NULL DEFAULT 'not_configured',
+                fact_check_message TEXT NOT NULL DEFAULT '',
+                fact_checks TEXT NOT NULL DEFAULT '[]',
                 created_at REAL NOT NULL,
                 FOREIGN KEY (user_email) REFERENCES users(email)
             )
@@ -248,6 +350,25 @@ def initialize_database() -> None:
             ON analysis_history (user_email, created_at DESC)
             """
         )
+        analysis_columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(analysis_history)")
+        }
+        if "fact_check_status" not in analysis_columns:
+            connection.execute(
+                "ALTER TABLE analysis_history ADD COLUMN fact_check_status TEXT NOT NULL DEFAULT 'not_configured'"
+            )
+        if "fact_check_message" not in analysis_columns:
+            connection.execute(
+                "ALTER TABLE analysis_history ADD COLUMN fact_check_message TEXT NOT NULL DEFAULT ''"
+            )
+        if "fact_checks" not in analysis_columns:
+            connection.execute(
+                "ALTER TABLE analysis_history ADD COLUMN fact_checks TEXT NOT NULL DEFAULT '[]'"
+            )
+        if "multimodal_details" not in analysis_columns:
+            connection.execute(
+                "ALTER TABLE analysis_history ADD COLUMN multimodal_details TEXT NOT NULL DEFAULT '{}'"
+            )
         connection.commit()
 
 
@@ -373,11 +494,26 @@ def hash_verification_code(email: str, code: str) -> str:
 def send_verification_code(
     email: str, code: str, *, purpose: Literal["verification", "password reset"] = "verification"
 ) -> None:
-    smtp_host = os.getenv("SMTP_HOST")
+    smtp_host = os.getenv("SMTP_HOST", "").strip()
     if not smtp_host:
         raise HTTPException(
             status_code=503,
-            detail="Email delivery is not configured. Set SMTP_HOST and SMTP credentials, then restart the backend.",
+            detail="Email delivery is not configured. Set SMTP_HOST and SMTP credentials in misinformation-buster-backend/.env, then restart the backend.",
+        )
+
+    smtp_port = int(os.getenv("SMTP_PORT", "587").strip() or "587")
+    smtp_user = os.getenv("SMTP_USER", "").strip()
+    smtp_password = os.getenv("SMTP_PASSWORD", "").strip()
+    smtp_from = (os.getenv("SMTP_FROM", "").strip() or smtp_user)
+    if not smtp_user or not smtp_password:
+        raise HTTPException(
+            status_code=503,
+            detail="Email delivery is incomplete. Set SMTP_USER and SMTP_PASSWORD in misinformation-buster-backend/.env, then restart the backend.",
+        )
+    if not smtp_from:
+        raise HTTPException(
+            status_code=503,
+            detail="Email delivery is incomplete. Set SMTP_FROM or SMTP_USER in misinformation-buster-backend/.env, then restart the backend.",
         )
 
     message = EmailMessage()
@@ -386,27 +522,34 @@ def send_verification_code(
         if purpose == "password reset"
         else "Your Misinformation Buster verification code"
     )
-    message["From"] = os.getenv("SMTP_FROM", os.getenv("SMTP_USER", ""))
+    message["From"] = smtp_from
     message["To"] = email
     message.set_content(
         f"Your {purpose} code is {code}. It expires in 10 minutes. "
         "If you did not request this code, you can ignore this message."
     )
-    smtp_port = int(os.getenv("SMTP_PORT", "587"))
-    smtp_user = os.getenv("SMTP_USER", "")
-    smtp_password = os.getenv("SMTP_PASSWORD", "")
+
+    ssl_setting = os.getenv("SMTP_USE_SSL", "").strip().lower()
+    use_ssl = ssl_setting == "true" or (ssl_setting == "" and smtp_port == 465)
     try:
-        if os.getenv("SMTP_USE_SSL", "false").lower() == "true":
-            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=10) as server:
+        if use_ssl:
+            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=15) as server:
                 if smtp_user:
                     server.login(smtp_user, smtp_password)
                 server.send_message(message)
         else:
-            with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as server:
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
+                server.ehlo()
                 server.starttls()
+                server.ehlo()
                 if smtp_user:
                     server.login(smtp_user, smtp_password)
                 server.send_message(message)
+    except smtplib.SMTPAuthenticationError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="SMTP login failed. Check SMTP_USER and your Gmail App Password (SMTP_PASSWORD) in .env.",
+        ) from exc
     except (OSError, smtplib.SMTPException) as exc:
         raise HTTPException(
             status_code=503,
@@ -452,22 +595,42 @@ def issue_verification_code(email: str) -> None:
 
 def classify(text: str, language: str) -> dict:
     clean_text = text.strip()
+    if len(clean_text) > MAX_ANALYSIS_CHARS:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Article text exceeds the {MAX_ANALYSIS_CHARS:,}-character analysis limit.",
+        )
     cache_key = f"{language}:{clean_text}"
     with cache_lock:
         cached_result = analysis_cache.get(cache_key)
     if cached_result is not None:
         return cached_result.copy()
 
-    prediction = classifier(clean_text[:512])[0]
-    raw_label = str(prediction["label"]).strip().upper()
-    verdict = "REAL" if raw_label in {"LABEL_1", "REAL", "LEGIT", "LEGITIMATE", "1"} else "FAKE"
-    confidence = round(float(prediction["score"]) * 100, 2)
-    authenticity_score = confidence if verdict == "REAL" else 100 - confidence
+    chunks = split_model_chunks(clean_text)
+    if not chunks:
+        raise HTTPException(
+            status_code=503,
+            detail="The classifier could not create any chunks from the submitted text.",
+        )
+    weighted_real_probability = 0.0
+    total_weight = 0
+    for chunk, weight in chunks:
+        predictions = classifier(chunk, top_k=None)
+        if predictions and isinstance(predictions[0], list):
+            predictions = predictions[0]
+        real_probability = real_probability_from_predictions(predictions)
+        weighted_real_probability += real_probability * weight
+        total_weight += weight
+
+    authenticity_score = round(weighted_real_probability / total_weight * 100, 2)
+    confidence = round(max(authenticity_score, 100 - authenticity_score), 2)
+    verdict = verdict_from_authenticity_score(authenticity_score)
     flagged_sentences = find_flagged_sentences(clean_text, language)
     result = {
         "verdict": verdict,
         "confidence": confidence,
         "score": round(authenticity_score, 2),
+        "chunks_analyzed": len(chunks),
         "risk_level": risk_level(authenticity_score),
         "sentiment": analyze_sentiment(clean_text, language),
         "clickbait_index": clickbait_index(clean_text, language),
@@ -477,15 +640,207 @@ def classify(text: str, language: str) -> dict:
             {reason for item in flagged_sentences for reason in item["reasons"]}
         ),
         "explainability_notice": (
-            "The authenticity score is a model signal, not a calibrated probability. "
-            "Risk bands, sentiment, and sentence flags use experimental heuristics; "
-            "they are not evidence that a claim is true or false."
+            f"The model analyzed the submitted text in {len(chunks)} overlapping chunks. "
+            "The authenticity score is an uncalibrated model signal, not a probability. "
+            "Wording heuristics and classifier results do not prove a claim true or false."
         ),
         "language": language,
     }
     with cache_lock:
         analysis_cache[cache_key] = result
     return result.copy()
+
+
+def split_model_chunks(text: str) -> list[tuple[str, int]]:
+    tokenizer = getattr(classifier, "tokenizer", None)
+    if tokenizer is None:
+        if len(text) <= 512:
+            return [(text, max(1, len(text)))]
+        raise HTTPException(
+            status_code=503,
+            detail="The classifier tokenizer is unavailable; full-text analysis cannot proceed.",
+        )
+
+    token_ids = tokenizer.encode(text, add_special_tokens=False)
+    if not token_ids:
+        return [(text, 1)]
+
+    stride = MODEL_CHUNK_TOKENS - MODEL_CHUNK_OVERLAP
+    chunks = []
+    covered_until = 0
+    for start in range(0, len(token_ids), stride):
+        end = min(start + MODEL_CHUNK_TOKENS, len(token_ids))
+        chunk_text = tokenizer.decode(token_ids[start:end], skip_special_tokens=True).strip()
+        if chunk_text:
+            new_tokens = end - max(start, covered_until)
+            chunks.append((chunk_text, max(1, new_tokens)))
+        covered_until = end
+        if end == len(token_ids):
+            break
+    return chunks
+
+
+def real_probability_from_predictions(predictions: list[dict]) -> float:
+    if not predictions:
+        raise HTTPException(
+            status_code=503,
+            detail="The classifier returned no predictions for an article chunk.",
+        )
+
+    probabilities = {}
+    for prediction in predictions:
+        verdict = verdict_from_label(prediction["label"])
+        score = float(prediction["score"])
+        if not 0 <= score <= 1:
+            raise HTTPException(
+                status_code=503,
+                detail="The classifier returned an invalid confidence score.",
+            )
+        probabilities[verdict] = score
+
+    if "REAL" in probabilities and "FAKE" in probabilities:
+        return probabilities["REAL"]
+
+    top_prediction = predictions[0]
+    top_verdict = verdict_from_label(top_prediction["label"])
+    top_score = float(top_prediction["score"])
+    return top_score if top_verdict == "REAL" else 1 - top_score
+
+
+def verdict_from_label(label: str) -> str:
+    normalized_label = str(label).strip().upper()
+    if normalized_label in {"REAL", "LEGIT", "LEGITIMATE"}:
+        return "REAL"
+    if normalized_label == "FAKE":
+        return "FAKE"
+
+    label_id = None
+    if normalized_label.startswith("LABEL_"):
+        label_id = normalized_label.removeprefix("LABEL_")
+    elif normalized_label.isdigit():
+        label_id = normalized_label
+
+    if label_id is not None:
+        model = getattr(classifier, "model", None)
+        config = getattr(model, "config", None)
+        id2label = getattr(config, "id2label", {})
+        model_label = id2label.get(int(label_id), id2label.get(label_id))
+        if model_label is not None:
+            normalized_model_label = str(model_label).strip().upper()
+            if normalized_model_label in {"REAL", "LEGIT", "LEGITIMATE"}:
+                return "REAL"
+            if normalized_model_label == "FAKE":
+                return "FAKE"
+
+    raise HTTPException(
+        status_code=503,
+        detail=f"The classifier returned an unsupported label: {label!r}.",
+    )
+
+
+def search_fact_checks(text: str, language: str, title: str | None = None) -> dict:
+    api_key = os.getenv("GOOGLE_FACT_CHECK_API_KEY", "").strip()
+    if not api_key:
+        return {
+            "fact_check_status": "not_configured",
+            "fact_check_message": (
+                "Google Fact Check lookup is not configured. This article was not checked "
+                "against external fact-check records."
+            ),
+            "fact_checks": [],
+        }
+
+    query = (title or re.split(r"(?<=[.!?؟۔])\s+|\n+", text.strip())[0]).strip()[:300]
+    if len(query) < 10:
+        return {
+            "fact_check_status": "not_queried",
+            "fact_check_message": (
+                "There was not enough headline or opening text to search fact-check records."
+            ),
+            "fact_checks": [],
+        }
+
+    query_parameters = urlencode(
+        {
+            "query": query,
+            "languageCode": language,
+            "pageSize": 5,
+            "key": api_key,
+        }
+    )
+    request = Request(
+        f"https://factchecktools.googleapis.com/v1alpha1/claims:search?{query_parameters}",
+        headers={"Accept": "application/json"},
+    )
+    try:
+        with urlopen(request, timeout=8) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        return {
+            "fact_check_status": "lookup_failed",
+            "fact_check_message": (
+                f"Google Fact Check lookup failed with HTTP {exc.code}. "
+                "The classifier result is separate and does not verify claims."
+            ),
+            "fact_checks": [],
+        }
+    except (URLError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError):
+        return {
+            "fact_check_status": "lookup_failed",
+            "fact_check_message": (
+                "Google Fact Check lookup could not be completed. "
+                "The classifier result is separate and does not verify claims."
+            ),
+            "fact_checks": [],
+        }
+
+    claims = payload.get("claims", [])
+    if not isinstance(claims, list):
+        return {
+            "fact_check_status": "lookup_failed",
+            "fact_check_message": "Google Fact Check returned an unexpected response.",
+            "fact_checks": [],
+        }
+
+    fact_checks = []
+    for claim in claims[:5]:
+        if not isinstance(claim, dict):
+            continue
+        reviews = claim.get("claimReview", [])
+        if not isinstance(reviews, list):
+            continue
+        for review in reviews[:2]:
+            if not isinstance(review, dict):
+                continue
+            publisher = review.get("publisher")
+            if isinstance(publisher, dict):
+                publisher = publisher.get("name")
+            fact_checks.append(
+                {
+                    "claim_text": str(claim.get("text") or query)[:500],
+                    "rating": str(review.get("textualRating") or "Rating not provided")[:200],
+                    "publisher": str(publisher)[:200] if publisher else None,
+                    "review_date": str(review.get("reviewDate"))[:40] if review.get("reviewDate") else None,
+                    "url": str(review.get("url"))[:2000] if review.get("url") else None,
+                }
+            )
+
+    if fact_checks:
+        return {
+            "fact_check_status": "matches_found",
+            "fact_check_message": (
+                "Matching fact-check records were found. They may address only a similar claim; "
+                "review each source and rating."
+            ),
+            "fact_checks": fact_checks,
+        }
+    return {
+        "fact_check_status": "no_matches",
+        "fact_check_message": (
+            "No matching fact-check record was found. This does not establish that the article is true."
+        ),
+        "fact_checks": [],
+    }
 
 
 CLICKBAIT_TERMS = {
@@ -515,53 +870,94 @@ def risk_level(score: float) -> str:
     return "high"
 
 
+def verdict_from_authenticity_score(score: float) -> str:
+    confidence = max(score, 100 - score)
+    if confidence <= MIN_VERDICT_CONFIDENCE:
+        return "UNVERIFIED"
+    return "REAL" if score > 50 else "FAKE"
+
+
 def analyze_sentiment(text: str, language: str) -> str:
-    if language != "en":
-        return "not_assessed"
-    normalized_text = text.casefold()
-    positive = sum(normalized_text.count(term) for term in POSITIVE_TERMS["en"])
-    negative = sum(normalized_text.count(term) for term in NEGATIVE_TERMS["en"])
-    if positive == negative:
-        return "neutral"
-    return "positive" if positive > negative else "negative"
+    return xai_analyze_sentiment(text, language)
 
 
 def clickbait_index(text: str, language: str) -> float:
-    terms = CLICKBAIT_TERMS[language]
-    normalized_text = text.casefold()
-    matches = sum(normalized_text.count(term.casefold()) for term in terms)
-    exclamations = min(text.count("!"), 5)
-    return round(min(100.0, matches * 30 + exclamations * 5), 2)
+    return xai_clickbait_index(text, language)
 
 
 def find_flagged_sentences(text: str, language: str) -> list[dict]:
-    terms_by_reason = {
-        "clickbait wording": CLICKBAIT_TERMS[language],
-        "absolute claim wording": ABSOLUTE_TERMS[language],
-        "emotionally loaded wording": EMOTIVE_TERMS[language],
-    }
-    flagged = []
-    for sentence in re.split(r"(?<=[.!?؟۔])\s+|\n+", text.strip()):
-        sentence = sentence.strip()
-        if not sentence:
-            continue
-        normalized_sentence = sentence.casefold()
-        reasons = [
-            reason
-            for reason, terms in terms_by_reason.items()
-            if any(term.casefold() in normalized_sentence for term in terms)
-        ]
-        if reasons:
-            flagged.append(
+    return xai_find_flagged_sentences(text, language)
+
+
+def _chunk_real_probability(text_snippet: str) -> float:
+    predictions = classifier(text_snippet[:1500], top_k=None)
+    if predictions and isinstance(predictions[0], list):
+        predictions = predictions[0]
+    return real_probability_from_predictions(predictions)
+
+
+def enrich_analysis(
+    result: dict,
+    *,
+    full_text: str,
+    title: str | None = None,
+    input_mode: Literal["url", "text", "image", "video"] = "text",
+    forensic_notes: list[str] | None = None,
+) -> dict:
+    """Attach Google Fact Check, Live Agentic RAG evidence, and LIME/XAI explanations."""
+    language = result["language"]
+    fact_check_payload = search_fact_checks(full_text, language, title)
+    rag_output = run_live_rag_verification(
+        full_text,
+        language,
+        title=title,
+        enable_live_search=os.getenv("DISABLE_LIVE_RAG", "false").lower() != "true",
+    )
+    xai_output = explain_prediction(
+        text=full_text,
+        language=language,
+        verdict=result["verdict"],
+        score=result["score"],
+        score_fn=_chunk_real_probability,
+        rag_verdict=rag_output.rag_verdict,
+        rag_explanation=rag_output.explanation,
+        forensic_notes=forensic_notes,
+        use_llm_summary=os.getenv("DISABLE_XAI_LLM", "false").lower() != "true",
+    )
+
+    result.update(fact_check_payload)
+    result.update(
+        {
+            "input_mode": input_mode,
+            "extracted_text": full_text[:4000] if input_mode in {"image", "video"} else None,
+            "xai_summary": xai_output.summary,
+            "highlighted_tokens": [
                 {
-                    "sentence": sentence,
-                    "severity": "high" if len(reasons) > 1 else "medium",
-                    "reasons": reasons,
+                    "token": item.token,
+                    "weight": item.weight,
+                    "impact": item.impact,
+                    "reason": item.reason,
                 }
-            )
-        if len(flagged) == 8:
-            break
-    return flagged
+                for item in xai_output.highlighted_tokens
+            ],
+            "rag_verdict": rag_output.rag_verdict,
+            "rag_corroboration_score": rag_output.corroboration_score,
+            "rag_explanation": rag_output.explanation,
+            "rag_evidence": [
+                {
+                    "title": item.title,
+                    "snippet": item.snippet,
+                    "url": item.url,
+                    "source": item.source,
+                    "is_trusted_outlet": item.is_trusted_outlet,
+                    "similarity_score": item.similarity_score,
+                    "provider": item.provider,
+                }
+                for item in rag_output.evidence
+            ],
+        }
+    )
+    return result
 
 
 def domain_from_url(url: str | None) -> str | None:
@@ -572,14 +968,33 @@ def domain_from_url(url: str | None) -> str | None:
 
 def save_analysis(user_email: str, result: dict, *, source_url: str | None, input_mode: str) -> int:
     created_at = time.time()
+    multimodal_details = {
+        "xai_summary": result.get("xai_summary", ""),
+        "highlighted_tokens": result.get("highlighted_tokens", []),
+        "rag_verdict": result.get("rag_verdict", "NOT_QUERIED"),
+        "rag_corroboration_score": result.get("rag_corroboration_score", 0.0),
+        "rag_explanation": result.get("rag_explanation", ""),
+        "rag_evidence": result.get("rag_evidence", []),
+        "image_forensics": (
+            {k: v for k, v in result["image_forensics"].items() if k != "ela_heatmap_data_url"}
+            if isinstance(result.get("image_forensics"), dict)
+            else None
+        ),
+        "video_analysis": (
+            {k: v for k, v in result["video_analysis"].items() if k != "keyframes"}
+            if isinstance(result.get("video_analysis"), dict)
+            else None
+        ),
+    }
     with closing(get_connection()) as connection:
         connection.execute(
             """
             INSERT INTO analysis_history (
                 user_email, title, source_url, source_domain, input_mode, language,
                 verdict, score, risk_level, sentiment, clickbait_index,
-                domain_trust_score, flagged_sentences, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                domain_trust_score, flagged_sentences, fact_check_status,
+                fact_check_message, fact_checks, multimodal_details, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 user_email,
@@ -595,6 +1010,10 @@ def save_analysis(user_email: str, result: dict, *, source_url: str | None, inpu
                 result["clickbait_index"],
                 result["domain_trust_score"],
                 json.dumps(result["flagged_sentences"]),
+                result["fact_check_status"],
+                result["fact_check_message"],
+                json.dumps(result["fact_checks"]),
+                json.dumps(multimodal_details, ensure_ascii=False),
                 created_at,
             ),
         )
@@ -603,11 +1022,18 @@ def save_analysis(user_email: str, result: dict, *, source_url: str | None, inpu
 
 
 def history_row(row: sqlite3.Row) -> dict:
+    mode_defaults = {
+        "text": "Pasted text",
+        "image": "Image / screenshot check",
+        "video": "Video / reel check",
+        "url": "Article analysis",
+    }
     return {
         "id": row["id"],
-        "title": row["title"] or ("Pasted text" if row["input_mode"] == "text" else "Article analysis"),
+        "title": row["title"] or mode_defaults.get(row["input_mode"], "Article analysis"),
         "source_url": row["source_url"],
         "source_domain": row["source_domain"],
+        "input_mode": row["input_mode"],
         "language": row["language"],
         "verdict": row["verdict"],
         "score": row["score"],
@@ -649,6 +1075,10 @@ def get_user_analytics(email: str) -> dict:
             "SELECT flagged_sentences FROM analysis_history WHERE user_email = ?",
             (email,),
         ).fetchall()
+        modality_rows = connection.execute(
+            "SELECT input_mode, COUNT(*) AS count FROM analysis_history WHERE user_email = ? GROUP BY input_mode",
+            (email,),
+        ).fetchall()
 
     category_counts: dict[str, int] = {}
     for row in category_rows:
@@ -678,6 +1108,7 @@ def get_user_analytics(email: str) -> dict:
             for category, count in sorted(category_counts.items(), key=lambda pair: pair[1], reverse=True)[:5]
         ],
         "daily_volume": daily_volume,
+        "modality_breakdown": {row["input_mode"]: row["count"] for row in modality_rows},
         "recent_history": [history_row(row) for row in recent_rows],
     }
 
@@ -687,19 +1118,18 @@ def health():
     return {"status": "Active", "message": "Misinformation Buster API is running."}
 
 
-def complete_openai_chat(
+def complete_ai_chat(
     messages: list[ChatMessage],
     current_analysis: ChatAnalysisContext | None,
     language: str,
 ) -> str:
-    api_key = os.getenv("OPENAI_API_KEY", "").strip()
-    if not api_key:
+    if not os.getenv("GEMINI_API_KEY", "").strip():
         raise HTTPException(
             status_code=503,
-            detail="The AI assistant is not configured. Set OPENAI_API_KEY on the backend.",
+            detail="The AI assistant is not configured. Set GEMINI_API_KEY on the backend.",
         )
 
-    language_names = {"en": "English", "ur": "Urdu", "ps": "Pashto"}
+    language_names = {"en": "English", "ur": "Urdu", "ps": "Pashto", "roman": "Roman Urdu"}
     prompt_messages = [
         {
             "role": "system",
@@ -735,80 +1165,23 @@ def complete_openai_chat(
         {"role": message.role, "content": message.content}
         for message in messages
     )
-    request = Request(
-        "https://api.openai.com/v1/chat/completions",
-        data=json.dumps(
-            {
-                "model": os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini"),
-                "messages": prompt_messages,
-                "max_completion_tokens": 500,
-            }
-        ).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
-
+    system = "\n".join(item["content"] for item in prompt_messages if item["role"] == "system")
+    conversation = "\n".join(f'{item["role"]}: {item["content"]}' for item in prompt_messages if item["role"] != "system")
     try:
-        with urlopen(request, timeout=30) as response:
-            provider_response = json.loads(response.read())
+        reply = generate([{"text": conversation}], system=system)
+        if reply.strip():
+            return reply.strip()
     except HTTPError as exc:
-        provider_error_code = ""
-        if exc.fp is not None:
-            try:
-                error_payload = json.loads(exc.read())
-                if isinstance(error_payload, dict):
-                    provider_error = error_payload.get("error")
-                    if isinstance(provider_error, dict):
-                        provider_error_code = str(provider_error.get("code", "")).lower()
-            except (AttributeError, OSError, TypeError, ValueError):
-                pass
-
-        if exc.code == 401:
-            detail = "OpenAI rejected the API key. Check OPENAI_API_KEY in the backend .env file."
-        elif exc.code == 403:
-            detail = "OpenAI denied access. Check that the API key's project can use the configured model."
-        elif exc.code == 429:
-            if provider_error_code in {"insufficient_quota", "billing_hard_limit_reached"}:
-                detail = "OpenAI project quota is exhausted. Check the project's billing and usage limits."
-            elif provider_error_code == "rate_limit_exceeded":
-                detail = "OpenAI rate limit reached. Wait briefly before trying again."
-            else:
-                detail = "OpenAI rate limit or usage quota reached. Check the project's limits and billing."
-        elif exc.code == 400:
-            detail = "OpenAI rejected the request. Check OPENAI_CHAT_MODEL and try again."
-        else:
-            detail = f"OpenAI returned HTTP {exc.code}. Please try again later."
-        raise HTTPException(
-            status_code=502,
-            detail=detail,
-        ) from exc
-    except (URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="The AI assistant is temporarily unavailable. Please try again later.",
-        ) from exc
-
-    if not isinstance(provider_response, dict):
-        raise HTTPException(status_code=502, detail="The AI assistant returned an invalid response.")
-    choices = provider_response.get("choices")
-    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-        raise HTTPException(status_code=502, detail="The AI assistant returned an empty response.")
-    response_message = choices[0].get("message")
-    if not isinstance(response_message, dict):
-        raise HTTPException(status_code=502, detail="The AI assistant returned an empty response.")
-    reply = response_message.get("content")
-    if not isinstance(reply, str) or not reply.strip():
-        raise HTTPException(status_code=502, detail="The AI assistant returned an empty response.")
-    return reply.strip()
+        raise HTTPException(status_code=502, detail=f"Gemini returned HTTP {exc.code}") from exc
+    except (URLError, TimeoutError, OSError, ValueError, KeyError) as exc:
+        raise HTTPException(status_code=502, detail=f"Gemini is unavailable ({type(exc).__name__})") from exc
+    raise HTTPException(status_code=502, detail="Gemini returned an empty response")
 
 
 @api_router.post("/chat")
 async def chat(payload: ChatRequest, user: dict = Depends(require_user)):
     reply = await asyncio.to_thread(
-        complete_openai_chat,
+        complete_ai_chat,
         payload.messages,
         payload.current_analysis,
         payload.language,
@@ -819,18 +1192,39 @@ async def chat(payload: ChatRequest, user: dict = Depends(require_user)):
 @api_router.post("/auth/register")
 def register(payload: RegisterRequest):
     email = normalize_email(payload.email)
+    now = time.time()
     with closing(get_connection()) as connection:
         existing = connection.execute(
-            "SELECT is_verified FROM users WHERE email = ?",
+            """
+            SELECT is_verified, verification_sent_at, verification_expires_at
+            FROM users WHERE email = ?
+            """,
             (email,),
         ).fetchone()
         if existing is not None:
             if existing["is_verified"]:
                 raise HTTPException(status_code=409, detail="An account with this email already exists.")
+            cooldown_elapsed = (now - (existing["verification_sent_at"] or 0)) >= OTP_RESEND_INTERVAL_SECONDS
+            code_missing_or_expired = (
+                existing["verification_expires_at"] is None or existing["verification_expires_at"] < now
+            )
+            if os.getenv("SMTP_HOST", "").strip() and (cooldown_elapsed or code_missing_or_expired):
+                connection.execute(
+                    """
+                    UPDATE users
+                    SET password_hash = ?, mobile = ?
+                    WHERE email = ? AND is_verified = 0
+                    """,
+                    (hash_password(payload.password), payload.mobile, email),
+                )
+                connection.commit()
+                issue_verification_code(email)
+                return {"message": "A verification code was sent to your email address."}
             raise HTTPException(
                 status_code=409,
                 detail={
                     "code": "email_not_verified",
+                    "verification_code_sent": False,
                     "message": "This account is awaiting email verification. Enter your code or request a new one.",
                 },
             )
@@ -839,7 +1233,7 @@ def register(payload: RegisterRequest):
             INSERT INTO users (email, password_hash, mobile, created_at)
             VALUES (?, ?, ?, ?)
             """,
-            (email, hash_password(payload.password), payload.mobile, time.time()),
+            (email, hash_password(payload.password), payload.mobile, now),
         )
         connection.commit()
 
@@ -1047,17 +1441,45 @@ def login(payload: LoginRequest):
     email = normalize_email(payload.email)
     with closing(get_connection()) as connection:
         user = connection.execute(
-            "SELECT email, password_hash, mobile, is_verified FROM users WHERE email = ?",
+            """
+            SELECT email, password_hash, mobile, is_verified,
+                   verification_sent_at, verification_expires_at
+            FROM users WHERE email = ?
+            """,
             (email,),
         ).fetchone()
     if user is None or not verify_password(payload.password, user["password_hash"] if user else ""):
         raise HTTPException(status_code=401, detail="Email or password is incorrect.")
     if not user["is_verified"]:
+        code_sent = False
+        now = time.time()
+        cooldown_elapsed = (now - (user["verification_sent_at"] or 0)) >= OTP_RESEND_INTERVAL_SECONDS
+        code_missing_or_expired = (
+            user["verification_expires_at"] is None or user["verification_expires_at"] < now
+        )
+        if os.getenv("SMTP_HOST", "").strip() and (cooldown_elapsed or code_missing_or_expired):
+            try:
+                issue_verification_code(email)
+                code_sent = True
+            except HTTPException as exc:
+                raise HTTPException(
+                    status_code=exc.status_code,
+                    detail={
+                        "code": "email_not_verified",
+                        "verification_code_sent": False,
+                        "message": exc.detail,
+                    },
+                ) from exc
         raise HTTPException(
             status_code=403,
             detail={
                 "code": "email_not_verified",
-                "message": "Verify your email address before signing in.",
+                "verification_code_sent": code_sent,
+                "message": (
+                    "A verification code was sent to your email address. Enter it below to verify and sign in."
+                    if code_sent
+                    else "Verify your email address before signing in."
+                ),
             },
         )
     return {
@@ -1081,28 +1503,34 @@ def analyze(payload: UnifiedAnalysisRequest, user: dict = Depends(require_user))
                 status_code=400,
                 detail="Enter a complete URL beginning with http:// or https://.",
             )
+        if is_likely_video_url(url):
+            return _analyze_video_source(video_url=url, video_bytes=None, filename=None, language=payload.language, user_email=user["email"])
         try:
-            article = Article(url)
-            article.download()
-            article.parse()
+            extracted = extract_article(url)
         except Exception as exc:
             raise HTTPException(
                 status_code=422,
                 detail="Could not retrieve or read the article at that URL.",
             ) from exc
-        if not article.text or len(article.text.strip()) < 50:
+        if not extracted.text or len(extracted.text.strip()) < 50:
             raise HTTPException(
                 status_code=422,
                 detail="Could not extract enough article text from the provided URL.",
             )
-        result = classify(article.text, payload.language)
+        result = classify(extracted.text, payload.language)
         result.update(
             {
-                "title": article.title,
-                "excerpt": article.text[:200].strip() + ("..." if len(article.text) > 200 else ""),
-                "source_domain": domain_from_url(url),
+                "title": extracted.title,
+                "excerpt": extracted.text[:200].strip() + ("..." if len(extracted.text) > 200 else ""),
+                "source_domain": extracted.source_domain or domain_from_url(url),
+                "scraper_meta": {
+                    "authors": extracted.authors,
+                    "publish_date": extracted.publish_date,
+                    "extractor_used": extracted.extractor_used,
+                },
             }
         )
+        enrich_analysis(result, full_text=extracted.text, title=extracted.title, input_mode="url")
         result["analysis_id"] = save_analysis(
             user["email"], result, source_url=url, input_mode="url"
         )
@@ -1115,10 +1543,188 @@ def analyze(payload: UnifiedAnalysisRequest, user: dict = Depends(require_user))
             detail="Text too short for reliable analysis. Please provide at least 30 characters.",
         )
     result = classify(clean_text, payload.language)
+    enrich_analysis(result, full_text=clean_text, input_mode="text")
     result["analysis_id"] = save_analysis(
         user["email"], result, source_url=None, input_mode="text"
     )
     return result
+
+
+@api_router.post("/analyze/image", response_model=AnalysisResponse)
+async def analyze_image(
+    file: UploadFile = File(...),
+    language: SupportedLanguage = Form("en"),
+    user: dict = Depends(require_user),
+):
+    image_bytes = await file.read()
+    if not image_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded image file is empty.")
+    if len(image_bytes) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="Image exceeds the 15 MB upload limit.")
+
+    try:
+        forensics = analyze_image_forensics(image_bytes)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail="Could not decode the uploaded image file.") from exc
+
+    try:
+        ocr = extract_text_from_image(image_bytes, language_hint=language)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    claim_text = ocr.extracted_text.strip()
+    if len(claim_text) < 10:
+        raise HTTPException(
+            status_code=422,
+            detail="Could not read enough text or ticker content from this screenshot.",
+        )
+
+    effective_language = language if language != "en" else ocr.detected_language
+    if effective_language not in {"en", "ur", "ps", "roman"}:
+        effective_language = "en"
+
+    result = classify(claim_text, effective_language)
+    # Factor visual tampering anomalies cautiously into score/risk if high ELA tampering detected.
+    if forensics.tampering_risk == "high":
+        adjusted_score = round(max(0.0, result["score"] - min(20.0, forensics.tampering_score * 0.25)), 2)
+        result["score"] = adjusted_score
+        result["verdict"] = verdict_from_authenticity_score(adjusted_score)
+        result["confidence"] = round(max(adjusted_score, 100 - adjusted_score), 2)
+        result["risk_level"] = risk_level(adjusted_score)
+
+    forensics_payload = {
+        "tampering_score": forensics.tampering_score,
+        "tampering_risk": forensics.tampering_risk,
+        "mean_ela": forensics.mean_ela,
+        "max_ela": forensics.max_ela,
+        "regional_ela_variance": forensics.regional_ela_variance,
+        "width": forensics.width,
+        "height": forensics.height,
+        "image_format": forensics.image_format,
+        "software_tag": forensics.software_tag,
+        "metadata_warnings": forensics.metadata_warnings,
+        "forensic_findings": forensics.forensic_findings,
+        "ela_heatmap_data_url": forensics.ela_heatmap_data_url,
+        "channel_branding": ocr.channel_branding,
+        "ocr_engine": ocr.ocr_engine,
+    }
+    title = (
+        f"{ocr.channel_branding} screenshot"
+        if ocr.channel_branding
+        else (file.filename or "News screenshot")
+    )
+    result.update(
+        {
+            "title": title,
+            "excerpt": claim_text[:200] + ("..." if len(claim_text) > 200 else ""),
+            "image_forensics": forensics_payload,
+        }
+    )
+    enrich_analysis(
+        result,
+        full_text=claim_text,
+        title=title,
+        input_mode="image",
+        forensic_notes=forensics.forensic_findings,
+    )
+    result["analysis_id"] = save_analysis(
+        user["email"], result, source_url=None, input_mode="image"
+    )
+    return result
+
+
+def _analyze_video_source(
+    *,
+    video_url: str | None,
+    video_bytes: bytes | None,
+    filename: str | None,
+    language: SupportedLanguage,
+    user_email: str,
+) -> dict:
+    try:
+        if video_bytes is not None:
+            video_res = verify_video_bytes(video_bytes, filename=filename or "clip.mp4", language_hint=language)
+        elif video_url:
+            video_res = verify_video_url(video_url, language_hint=language)
+        else:
+            raise HTTPException(status_code=400, detail="Provide a video file or a valid video URL.")
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    effective_language = language if language != "en" else video_res.detected_language
+    if effective_language not in {"en", "ur", "ps", "roman"}:
+        effective_language = "en"
+
+    result = classify(video_res.combined_text, effective_language)
+    title = video_res.source_title or filename or "Video news check"
+    result.update(
+        {
+            "title": title,
+            "excerpt": video_res.combined_text[:220] + ("..." if len(video_res.combined_text) > 220 else ""),
+            "source_domain": domain_from_url(video_url),
+            "video_analysis": {
+                "transcript": video_res.transcript,
+                "on_screen_text": video_res.on_screen_text,
+                "asr_engine": video_res.asr_engine,
+                "duration_sec": video_res.duration_sec,
+                "channel_branding": video_res.channel_branding,
+                "audio_visual_notes": video_res.audio_visual_notes,
+                "keyframes": [
+                    {
+                        "timestamp_sec": kf.timestamp_sec,
+                        "thumbnail_data_url": kf.thumbnail_data_url,
+                        "ocr_text": kf.ocr_text,
+                        "channel_branding": kf.channel_branding,
+                    }
+                    for kf in video_res.keyframes
+                ],
+            },
+        }
+    )
+    enrich_analysis(
+        result,
+        full_text=video_res.combined_text,
+        title=title,
+        input_mode="video",
+        forensic_notes=video_res.audio_visual_notes,
+    )
+    result["analysis_id"] = save_analysis(
+        user_email, result, source_url=video_url, input_mode="video"
+    )
+    return result
+
+
+@api_router.post("/analyze/video", response_model=AnalysisResponse)
+async def analyze_video(
+    file: UploadFile | None = File(None),
+    video_url: str | None = Form(None),
+    language: SupportedLanguage = Form("en"),
+    user: dict = Depends(require_user),
+):
+    video_bytes = await file.read() if file is not None else None
+    clean_url = video_url.strip() if video_url and video_url.strip() else None
+    if not video_bytes and not clean_url:
+        raise HTTPException(
+            status_code=400,
+            detail="Upload a video clip or provide a social/news video URL.",
+        )
+    if clean_url and not clean_url.startswith(("http://", "https://")):
+        raise HTTPException(
+            status_code=400,
+            detail="Video URL must begin with http:// or https://.",
+        )
+    return await asyncio.to_thread(
+        _analyze_video_source,
+        video_url=clean_url,
+        video_bytes=video_bytes,
+        filename=file.filename if file else None,
+        language=language,
+        user_email=user["email"],
+    )
 
 
 @api_router.get("/analytics")
@@ -1143,9 +1749,10 @@ def create_pdf_report(payload: ReportRequest, user: dict = Depends(require_user)
     with closing(get_connection()) as connection:
         row = connection.execute(
             """
-            SELECT id, title, source_url, source_domain, language, verdict, score,
+            SELECT id, title, source_url, source_domain, input_mode, language, verdict, score,
                    risk_level, sentiment, clickbait_index, domain_trust_score,
-                   flagged_sentences, created_at
+                   flagged_sentences, fact_check_status, fact_check_message, fact_checks,
+                   multimodal_details, created_at
             FROM analysis_history WHERE id = ? AND user_email = ?
             """,
             (payload.analysis_id, user["email"]),
@@ -1164,11 +1771,14 @@ def create_pdf_report(payload: ReportRequest, user: dict = Depends(require_user)
     )
     styles = getSampleStyleSheet()
     flagged_sentences = json.loads(row["flagged_sentences"])
+    fact_checks = json.loads(row["fact_checks"])
+    multimodal_details = json.loads(row["multimodal_details"] or "{}")
     story = [
         Paragraph("Misinformation Buster", styles["Title"]),
-        Paragraph("News credibility audit report", styles["Heading2"]),
+        Paragraph("Multimodal News Credibility Audit Report", styles["Heading2"]),
         Spacer(1, 14),
-        Paragraph(f"<b>Headline:</b> {escape(row['title'] or 'Pasted text analysis')}", styles["BodyText"]),
+        Paragraph(f"<b>Headline / Title:</b> {escape(row['title'] or 'Multimodal news analysis')}", styles["BodyText"]),
+        Paragraph(f"<b>Input Modality:</b> {escape(str(row['input_mode']).upper())} | <b>Language:</b> {escape(str(row['language']).upper())}", styles["BodyText"]),
         Paragraph(f"<b>Source URL:</b> {escape(row['source_url'] or 'Not provided')}", styles["BodyText"]),
         Paragraph(f"<b>Source domain:</b> {escape(row['source_domain'] or 'Not assessed')}", styles["BodyText"]),
         Paragraph(
@@ -1217,6 +1827,47 @@ def create_pdf_report(payload: ReportRequest, user: dict = Depends(require_user)
             story.append(Spacer(1, 8))
     else:
         story.append(Paragraph("No passages were flagged by the wording heuristics.", styles["BodyText"]))
+    story.extend(
+        [
+            Spacer(1, 12),
+            Paragraph("Explainable AI (XAI) & Live RAG Summary", styles["Heading2"]),
+            Paragraph(
+                escape(multimodal_details.get("xai_summary") or "No XAI summary recorded."),
+                styles["BodyText"],
+            ),
+            Spacer(1, 6),
+            Paragraph(
+                f"<b>RAG Verification:</b> {escape(str(multimodal_details.get('rag_verdict') or 'NOT_QUERIED'))} — "
+                f"{escape(str(multimodal_details.get('rag_explanation') or ''))}",
+                styles["BodyText"],
+            ),
+        ]
+    )
+    for ev in (multimodal_details.get("rag_evidence") or [])[:5]:
+        story.append(
+            Paragraph(
+                f"• <b>{escape(str(ev.get('source') or 'Source'))}</b>: {escape(str(ev.get('title') or ''))}<br/>"
+                f"<font color='#5368dc'>{escape(str(ev.get('url') or ''))}</font>",
+                styles["BodyText"],
+            )
+        )
+    story.extend(
+        [
+            Spacer(1, 12),
+            Paragraph("External fact-check lookup", styles["Heading2"]),
+            Paragraph(escape(row["fact_check_message"]), styles["BodyText"]),
+        ]
+    )
+    for item in fact_checks:
+        details = (
+            f"<b>{escape(item.get('publisher') or 'Fact-check publisher')}</b>: "
+            f"{escape(item.get('rating') or 'Rating not provided')}<br/>"
+            f"Claim: {escape(item.get('claim_text') or '')}"
+        )
+        if item.get("url"):
+            details += f"<br/>Source: {escape(item['url'])}"
+        story.append(Paragraph(details, styles["BodyText"]))
+        story.append(Spacer(1, 6))
     story.extend(
         [
             Spacer(1, 16),

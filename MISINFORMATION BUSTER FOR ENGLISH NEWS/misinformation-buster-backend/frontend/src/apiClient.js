@@ -8,13 +8,16 @@ function apiUrl(path) {
 
 export async function apiRequest(path, { method = "GET", body, token, responseType = "json" } = {}) {
   const headers = new Headers();
-  if (body !== undefined) headers.set("Content-Type", "application/json");
+  const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
+  if (body !== undefined && !isFormData) {
+    headers.set("Content-Type", "application/json");
+  }
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
   const response = await fetch(apiUrl(path), {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
   });
   if (responseType === "blob") {
     if (!response.ok) {
@@ -30,6 +33,7 @@ export async function apiRequest(path, { method = "GET", body, token, responseTy
     const detail = data.detail;
     const error = new Error(typeof detail === "string" ? detail : detail?.message || "Request failed.");
     error.code = typeof detail === "object" ? detail?.code : undefined;
+    error.verificationCodeSent = typeof detail === "object" ? Boolean(detail?.verification_code_sent) : false;
     throw error;
   }
   return data;

@@ -166,8 +166,8 @@ document.getElementById("analyze-btn").addEventListener("click", async () => {
     loading.style.display = "none";
     resultBox.className = `status-box ${data.verdict}`;
     resultBox.style.display = "block";
-    verdictEl.textContent = `Verdict: ${data.verdict}`;
-    confidenceEl.textContent = `Authenticity: ${data.score}% · Risk: ${data.risk_level}`;
+    verdictEl.textContent = `Verdict: ${data.verdict} (${(data.input_mode || "url").toUpperCase()})`;
+    confidenceEl.textContent = `Authenticity: ${data.score}% · Risk: ${data.risk_level} · RAG: ${data.rag_verdict || "N/A"}`;
   } catch (error) {
     loading.style.display = "none";
     resultBox.className = "status-box ERROR";

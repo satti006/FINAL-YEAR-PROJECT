@@ -25,7 +25,7 @@ The output is a screening aid, not a fact-check. The classifier recognizes patte
 
 - Analyze pasted article text or a news article URL.
 - Choose English, Urdu, or Pashto as the article language.
-- View the model verdict (`REAL` or `FAKE`), model confidence, an authenticity signal, and a low/medium/high risk band.
+- View the model verdict (`REAL`, `FAKE`, or `UNVERIFIED`), an uncalibrated model score, an authenticity signal, and a low/medium/high risk band.
 - Review flagged sentences and the wording categories that triggered them.
 - See the extracted title and source domain when the URL extraction succeeds.
 
@@ -40,9 +40,9 @@ The output is a screening aid, not a fact-check. The classifier recognizes patte
 ### AI news assistant
 
 - Ask questions about the latest article analysis or general misinformation and media-literacy topics.
-- The protected FastAPI chat endpoint sends the recent conversation and optional analysis context to OpenAI; chat transcripts are not saved by this app.
-- The OpenAI API key is configured on the backend and is never sent to the browser. Review OpenAI's API privacy and data-retention terms before sharing sensitive information.
-- Configure `OPENAI_API_KEY` in `misinformation-buster-backend/.env` (copy `.env.example` as a starting point). The backend loads this file on startup; keep `.env` out of source control.
+- The protected FastAPI chat endpoint sends the recent conversation and optional analysis context to Gemini; chat transcripts are not saved by this app.
+- The Gemini API key is configured on the backend and is never sent to the browser.
+- Configure `GEMINI_API_KEY` in `misinformation-buster-backend/.env` (copy `.env.example` as a starting point). The backend loads this file on startup; keep `.env` out of source control.
 
 ### Interfaces
 
@@ -60,7 +60,7 @@ Chrome extension ────┘                               │
                                                     ├── Wording heuristics
                                                     └── SQLite accounts/history
 
-Signed-in web chat ───────> protected /api/v1/chat ───────> OpenAI API
+Signed-in web chat ───────> protected /api/v1/chat ───────> Gemini API
 ```
 
 ### Text analysis flow
@@ -68,10 +68,11 @@ Signed-in web chat ───────> protected /api/v1/chat ─────
 1. The user signs in; the frontend attaches the returned bearer token to protected API requests.
 2. The user selects a language and submits either a URL or text. The API requires exactly one of these inputs.
 3. For a URL, the backend downloads and parses the article with `newspaper4k`. It rejects a URL if it cannot extract at least 50 characters of article text. Pasted text must contain at least 30 characters.
-4. The backend classifies up to the first 512 characters of the article text with the Hugging Face Transformers text-classification pipeline.
-5. The backend derives an authenticity score and risk band from the classifier result. Separate rule-based functions calculate wording indicators and flagged sentences.
-6. The analysis is saved in SQLite for the signed-in user, and the response is displayed in the frontend.
-7. The dashboard requests the signed-in user's aggregate statistics and recent history from the API.
+4. The backend classifies the article text in overlapping tokenizer-aware chunks, up to 50,000 characters, with the Hugging Face Transformers text-classification pipeline.
+5. The backend aggregates chunk signals into an uncalibrated authenticity score and risk band. Separate rule-based functions calculate wording indicators and flagged sentences.
+6. If `GOOGLE_FACT_CHECK_API_KEY` is configured, the backend searches Google Fact Check Tools using the headline or opening sentence and returns any matching fact-check records separately from the classifier verdict. A missing key, failed lookup, or no matching record is reported explicitly; none of those outcomes proves a claim true or false.
+7. The analysis and any returned fact-check records are saved in SQLite for the signed-in user, and the response is displayed in the frontend.
+8. The dashboard requests the signed-in user's aggregate statistics and recent history from the API.
 
 The extension follows the same protected analysis API flow, but sends the active browser tab's URL instead of pasted text.
 
@@ -81,14 +82,11 @@ The extension follows the same protected analysis API flow, but sends the active
 
 The backend loads **`desirekkorda/multilingual-fake-news-xlmr-v3`** from Hugging Face using the `transformers` text-classification pipeline. XLM-R is a multilingual transformer model derived from the RoBERTa architecture.
 
-The backend maps labels `LABEL_1`, `REAL`, `LEGIT`, `LEGITIMATE`, and `1` to `REAL`; other returned labels are treated as `FAKE`. It reports the model's returned classification score as `confidence` (percentage). The authenticity `score` is computed as:
+The checkpoint config maps class `0` to `Legit` and class `1` to `Fake`. The backend maps recognized semantic labels directly and resolves generic labels such as `LABEL_1` through the loaded model's `id2label` config. Unknown labels cause an explicit analysis error rather than being silently treated as `FAKE`. The backend tokenizes the full article, analyzes overlapping chunks, then computes a token-weighted mean of the chunk-level `REAL` scores. The displayed `confidence` is the larger of that aggregate score and its inverse; neither value is a calibrated probability. The risk bands are application thresholds, not statistical guarantees.
 
-- If the verdict is `REAL`: authenticity score = model confidence.
-- If the verdict is `FAKE`: authenticity score = 100 − model confidence.
+To avoid forcing a binary answer on borderline model scores, the API returns `UNVERIFIED` when the larger class score is 60% or lower. This is a provisional abstention threshold, not a validated accuracy guarantee; it should be recalibrated using representative, independently labeled data before production use.
 
-Risk bands are assigned from that score: **low** at 70 or above, **medium** from 40 up to (but not including) 70, and **high** below 40. These cutoffs are application logic, not calibrated statistical guarantees.
-
-The model card does not document enough detail about training data, supported languages, or language-specific evaluation to establish reliable performance for every selected language. In particular, Urdu and Pashto predictions should be described as experimental unless independently evaluated.
+The model card does not document its training dataset, supported languages, or language-specific evaluation. This repository contains no labeled dataset or fine-tuning workflow, so it does not train this checkpoint. In particular, Urdu and Pashto predictions should be described as experimental unless independently evaluated.
 
 ### Additional indicators (not separate trained models)
 
@@ -96,6 +94,7 @@ The model card does not document enough detail about training data, supported la
 - **Flagged sentences:** splits text into sentences and flags matches for configured clickbait, absolute-claim, and emotionally loaded wording. It returns at most eight flagged sentences. Multiple matching categories increase the displayed severity.
 - **Sentiment:** for English only, counts a small fixed list of positive and negative words. Urdu and Pashto sentiment is returned as `not_assessed`.
 - **Domain trust score:** currently `null`. The application does not connect to a domain-reputation service.
+- **External fact-check search:** optionally queries Google Fact Check Tools using only the article headline or opening sentence. Returned records are citations for a possibly similar claim, not automatic confirmation of the whole article. This API key belongs in the backend `.env`, never the frontend.
 
 These features indicate patterns in wording and model output; none proves that an article or individual claim is true or false.
 
@@ -211,7 +210,7 @@ No. It produces a classification based on learned text patterns. It does not cor
 
 ### What is the difference between confidence and authenticity score?
 
-Confidence is the classifier's score for its selected label, converted to a percentage. Authenticity score is the application's direction-adjusted signal: confidence for a `REAL` verdict and 100 minus confidence for a `FAKE` verdict.
+The displayed model score is the larger of the aggregate `REAL` score and its inverse; it is not a calibrated probability. The authenticity signal is the aggregate `REAL` score. When the displayed model score is 60% or lower, the app abstains and returns `UNVERIFIED` rather than forcing a binary verdict.
 
 ### What are the flagged sentences?
 

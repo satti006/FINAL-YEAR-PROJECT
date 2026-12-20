@@ -1,0 +1,66 @@
+[
+  {
+    "id": "en-01",
+    "language": "en",
+    "modality": "text",
+    "label": "FAKE",
+    "title": "Secret cure hidden by global media!",
+    "text": "Shocking! Everyone knows this secret 100% proven cure they don't want you to see. Forward this immediately before it gets deleted!"
+  },
+  {
+    "id": "en-02",
+    "language": "en",
+    "modality": "text",
+    "label": "REAL",
+    "title": "Central bank maintains policy rate",
+    "text": "The central bank announced on Monday that its monetary policy committee kept the benchmark interest rate unchanged following the quarterly inflation review."
+  },
+  {
+    "id": "ur-01",
+    "language": "ur",
+    "modality": "image_ocr",
+    "label": "FAKE",
+    "title": "حیران کن خفیہ خبر",
+    "text": "حیران کن! یہ خفیہ ویڈیو لازمی شیئر کریں، حکومت نے تمام بینک اکاؤنٹس بند کرنے کا خفیہ حکم نامہ جاری کر دیا ہے۔"
+  },
+  {
+    "id": "ur-02",
+    "language": "ur",
+    "modality": "text",
+    "label": "REAL",
+    "title": "وفاقی بجٹ اجلاس",
+    "text": "قومی اسمبلی میں مالی سال کے بجٹ پر بحث کے دوران وزیر خزانہ نے ٹیکس اصلاحات اور برآمدات میں اضافے سے متعلق تجاویز پیش کیں۔"
+  },
+  {
+    "id": "ps-01",
+    "language": "ps",
+    "modality": "image_ocr",
+    "label": "FAKE",
+    "title": "حیرانوونکی پټ خبر",
+    "text": "حیرانوونکی! باور به ونه کړئ، دا پټ پیغام ژر تر ژره له نورو سره شریک کړئ مخکې له دې چې لرې شي."
+  },
+  {
+    "id": "ps-02",
+    "language": "ps",
+    "modality": "text",
+    "label": "REAL",
+    "title": "د هوا پېژندنې راپور",
+    "text": "د هوا پېژندنې ادارې اعلان وکړ چې راتلونکې اونۍ به د هېواد په شمالي سیمو کې د باران اټکل وي او اړوندو ادارو ته لارښوونې شوې دي."
+  },
+  {
+    "id": "roman-01",
+    "language": "roman",
+    "modality": "text",
+    "label": "FAKE",
+    "title": "Yaqeen nahi aayega khufia sazish!",
+    "text": "Hairan kun khabar! Yeh khufia sazish 100% sach hai, sab log is video ko laazmi share karein aur forward karein."
+  },
+  {
+    "id": "roman-02",
+    "language": "roman",
+    "modality": "text",
+    "label": "REAL",
+    "title": "Board imtihanaat ke nataij ka ailaan",
+    "text": "Taleemi board ne aaj subah matric ke salana imtihanaat ke nataij ka baqaida ailaan kar diya hai aur talaba apna result website par dekh sakte hain."
+  }
+]

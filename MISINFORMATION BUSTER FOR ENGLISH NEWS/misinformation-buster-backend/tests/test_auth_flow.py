@@ -21,13 +21,25 @@ atexit.register(_test_directory.cleanup)
 os.environ["DATABASE_PATH"] = str(Path(_test_directory.name) / "users.sqlite3")
 os.environ["APP_ENV"] = "development"
 os.environ["JWT_SECRET"] = "test-only-secret-value-long-enough-for-tests"
+os.environ["DISABLE_LIVE_RAG"] = "true"
+os.environ["DISABLE_XAI_LLM"] = "true"
 
 transformers_stub = ModuleType("transformers")
 transformers_stub.pipeline = lambda *_args, **_kwargs: (
-    lambda _text: [{"label": "Legit", "score": 0.91}]
+    lambda _text, **_pipeline_kwargs: [
+        {"label": "Legit", "score": 0.91},
+        {"label": "Fake", "score": 0.09},
+    ]
 )
-with patch.dict(sys.modules, {"transformers": transformers_stub}):
+_orig_transformers = sys.modules.get("transformers")
+sys.modules["transformers"] = transformers_stub
+try:
     import main as backend
+finally:
+    if _orig_transformers is None:
+        sys.modules.pop("transformers", None)
+    else:
+        sys.modules["transformers"] = _orig_transformers
 
 
 class AuthFlowTests(unittest.TestCase):
@@ -43,11 +55,142 @@ class AuthFlowTests(unittest.TestCase):
     def tearDown(self):
         self.client.close()
 
+    def test_generic_classifier_labels_use_model_id2label_mapping(self):
+        classifier = MagicMock()
+        classifier.model.config.id2label = {0: "Legit", 1: "Fake"}
+        with patch.object(backend, "classifier", classifier):
+            self.assertEqual(backend.verdict_from_label("LABEL_0"), "REAL")
+            self.assertEqual(backend.verdict_from_label("LABEL_1"), "FAKE")
+            self.assertEqual(backend.verdict_from_label("1"), "FAKE")
+
+    def test_unknown_classifier_label_is_not_silently_treated_as_fake(self):
+        with patch.object(backend, "classifier", lambda _text: []):
+            with self.assertRaises(backend.HTTPException) as error:
+                backend.verdict_from_label("LABEL_7")
+
+        self.assertEqual(error.exception.status_code, 503)
+
+    def test_classifier_aggregates_all_overlapping_article_chunks(self):
+        classifier = MagicMock()
+        classifier.tokenizer.encode.return_value = list(range(900))
+        classifier.tokenizer.decode.return_value = "article chunk"
+        classifier.side_effect = [
+            [
+                {"label": "Legit", "score": 0.9},
+                {"label": "Fake", "score": 0.1},
+            ],
+            [
+                {"label": "Legit", "score": 0.8},
+                {"label": "Fake", "score": 0.2},
+            ],
+            [
+                {"label": "Legit", "score": 0.7},
+                {"label": "Fake", "score": 0.3},
+            ],
+        ]
+        with patch.object(backend, "classifier", classifier):
+            result = backend.classify("x" * 600, "en")
+
+        self.assertEqual(classifier.call_count, 3)
+        self.assertEqual(result["chunks_analyzed"], 3)
+        self.assertEqual(result["score"], 84.22)
+        self.assertEqual(result["verdict"], "REAL")
+
+    def test_classifier_returns_unverified_for_a_borderline_score(self):
+        classifier = Mock(
+            return_value=[
+                {"label": "Legit", "score": 0.55},
+                {"label": "Fake", "score": 0.45},
+            ]
+        )
+        classifier.tokenizer = None
+        with patch.object(backend, "classifier", classifier):
+            result = backend.classify("A news article with a borderline classifier result.", "en")
+
+        self.assertEqual(result["verdict"], "UNVERIFIED")
+        self.assertEqual(result["confidence"], 55.0)
+
+    def test_classifier_verdict_threshold_boundaries(self):
+        self.assertEqual(backend.verdict_from_authenticity_score(40), "UNVERIFIED")
+        self.assertEqual(backend.verdict_from_authenticity_score(60), "UNVERIFIED")
+        self.assertEqual(backend.verdict_from_authenticity_score(60.01), "REAL")
+        self.assertEqual(backend.verdict_from_authenticity_score(39.99), "FAKE")
+
+    def test_analysis_response_accepts_unverified_verdict(self):
+        response = backend.AnalysisResponse(
+            verdict="UNVERIFIED",
+            confidence=55,
+            score=55,
+            risk_level="medium",
+            sentiment="neutral",
+            clickbait_index=0,
+            domain_trust_score=None,
+            flagged_sentences=[],
+            categories=[],
+            explainability_notice="",
+            chunks_analyzed=1,
+            fact_check_status="not_configured",
+            fact_check_message="",
+            fact_checks=[],
+            language="en",
+        )
+
+        self.assertEqual(response.verdict, "UNVERIFIED")
+
+    def test_classifier_rejects_text_over_the_configured_limit(self):
+        with self.assertRaises(backend.HTTPException) as error:
+            backend.classify("x" * (backend.MAX_ANALYSIS_CHARS + 1), "en")
+
+        self.assertEqual(error.exception.status_code, 413)
+
+    def test_fact_check_lookup_returns_cited_review_records(self):
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = json.dumps(
+            {
+                "claims": [
+                    {
+                        "text": "The example claim",
+                        "claimReview": [
+                            {
+                                "publisher": {"name": "Example Fact Checker"},
+                                "textualRating": "False",
+                                "reviewDate": "2025-01-02",
+                                "url": "https://example.com/fact-check",
+                            }
+                        ],
+                    }
+                ]
+            }
+        ).encode()
+        with patch.dict(os.environ, {"GOOGLE_FACT_CHECK_API_KEY": "test-key"}), patch.object(
+            backend, "urlopen", return_value=response
+        ) as api_request:
+            result = backend.search_fact_checks(
+                "The example claim appears in the article.", "en", "Example headline"
+            )
+
+        self.assertEqual(result["fact_check_status"], "matches_found")
+        self.assertEqual(result["fact_checks"][0]["rating"], "False")
+        self.assertEqual(result["fact_checks"][0]["publisher"], "Example Fact Checker")
+        self.assertIn("key=test-key", api_request.call_args.args[0].full_url)
+
+    def test_fact_check_lookup_explicitly_reports_missing_configuration(self):
+        with patch.dict(os.environ, {"GOOGLE_FACT_CHECK_API_KEY": ""}), patch.object(
+            backend, "urlopen"
+        ) as api_request:
+            result = backend.search_fact_checks("A sufficiently long claim to search.", "en")
+
+        self.assertEqual(result["fact_check_status"], "not_configured")
+        self.assertEqual(result["fact_checks"], [])
+        api_request.assert_not_called()
+
     def test_api_services_use_the_versioned_prefix(self):
-        routes = {route.path for route in backend.app.routes}
+        routes = set(backend.app.openapi()["paths"].keys())
         self.assertTrue(
             {
                 "/api/v1/analyze",
+                "/api/v1/analyze/image",
+                "/api/v1/analyze/video",
                 "/api/v1/chat",
                 "/api/v1/analytics",
                 "/api/v1/report/pdf",
@@ -128,11 +271,12 @@ class AuthFlowTests(unittest.TestCase):
 
         current_user = self.client.get("/api/v1/auth/me", headers=headers)
         self.assertEqual(current_user.json()["email"], "reader@example.com")
-        analysis = self.client.post(
-            "/api/v1/analyze",
-            headers=headers,
-            json={"text": text, "language": "ur"},
-        )
+        with patch.dict(os.environ, {"GOOGLE_FACT_CHECK_API_KEY": ""}):
+            analysis = self.client.post(
+                "/api/v1/analyze",
+                headers=headers,
+                json={"text": text, "language": "ur"},
+            )
         self.assertEqual(analysis.status_code, 200)
         self.assertEqual(analysis.json()["verdict"], "REAL")
         self.assertEqual(analysis.json()["language"], "ur")
@@ -467,18 +611,17 @@ class AuthFlowTests(unittest.TestCase):
 
     def test_classification_includes_explainability_and_source_domain(self):
         text = "Shocking! Everyone knows this bad story is completely true."
-        with patch.object(
-            backend,
-            "classifier",
-            return_value=[{"label": "Fake", "score": 0.82}],
-        ):
+        classifier = Mock(return_value=[{"label": "Fake", "score": 0.82}])
+        classifier.tokenizer = None
+        with patch.object(backend, "classifier", classifier):
             result = backend.classify(text, "en")
 
         self.assertEqual(result["score"], 18.0)
         self.assertEqual(result["risk_level"], "high")
         self.assertEqual(result["sentiment"], "negative")
         self.assertEqual(result["clickbait_index"], 35.0)
-        self.assertIn("absolute claim wording", result["flagged_sentences"][0]["reasons"])
+        self.assertIn("absolute claim wording", result["categories"])
+        self.assertIn("clickbait wording", result["categories"])
         self.assertIsNone(result["domain_trust_score"])
         self.assertEqual(backend.domain_from_url("https://www.example.com/story"), "example.com")
 
@@ -503,6 +646,175 @@ class AuthFlowTests(unittest.TestCase):
                 ("retry@example.com",),
             ).fetchone()
         self.assertIsNone(user)
+
+    def test_roman_script_detection_and_xai_explanations(self):
+        from xai_explainer import detect_language, explain_prediction
+
+        roman_text = "Hairan kun khabar! Yeh khufia sazish hai aur sab log isay share karein."
+        self.assertEqual(detect_language(roman_text), "roman")
+        xai = explain_prediction(
+            text=roman_text,
+            language="roman",
+            verdict="FAKE",
+            score=22.5,
+            score_fn=lambda _s: 0.22,
+            rag_verdict="UNVERIFIED",
+            use_llm_summary=False,
+        )
+        self.assertTrue(len(xai.highlighted_tokens) > 0)
+        self.assertIn("22.5%", xai.summary)
+
+    def test_image_forensics_and_analyze_image_endpoint(self):
+        from io import BytesIO
+        from PIL import Image, ImageDraw
+        from image_verifier import ImageOCRResult, analyze_image_forensics
+
+        img = Image.new("RGB", (200, 120), color=(240, 240, 240))
+        draw = ImageDraw.Draw(img)
+        draw.rectangle([10, 80, 190, 110], fill=(180, 20, 20))
+        buf = BytesIO()
+        img.save(buf, format="JPEG", quality=92)
+        image_bytes = buf.getvalue()
+
+        forensics = analyze_image_forensics(image_bytes)
+        self.assertEqual(forensics.width, 200)
+        self.assertEqual(forensics.height, 120)
+        self.assertTrue(forensics.ela_heatmap_data_url.startswith("data:image/png;base64,"))
+
+        with closing(backend.get_connection()) as connection:
+            connection.execute(
+                "INSERT INTO users (email, password_hash, is_verified, created_at) VALUES (?, ?, 1, ?)",
+                ("reader@example.com", "unused-test-hash", 0),
+            )
+            connection.commit()
+        headers = {"Authorization": f"Bearer {backend.create_access_token('reader@example.com')}"}
+
+        fake_ocr = ImageOCRResult(
+            extracted_text="Breaking news: everyone must share this secret alert right now!",
+            detected_language="en",
+            channel_branding="TestNews",
+            ocr_engine="mock-ocr",
+            notes="Mocked OCR for unit test",
+        )
+        with patch.object(backend, "extract_text_from_image", return_value=fake_ocr):
+            resp = self.client.post(
+                "/api/v1/analyze/image",
+                headers=headers,
+                files={"file": ("ticker.jpg", image_bytes, "image/jpeg")},
+                data={"language": "en"},
+            )
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["input_mode"], "image")
+        self.assertEqual(body["image_forensics"]["channel_branding"], "TestNews")
+        self.assertTrue(len(body["highlighted_tokens"]) > 0)
+
+    def test_video_endpoint_and_rag_faiss_ranking(self):
+        from rag_pipeline.engine import EvidenceItem, _rank_evidence_with_faiss
+        from video_verifier import KeyframeSample, VideoVerificationResult
+
+        candidates = [
+            EvidenceItem(
+                title="Dawn confirms central bank policy rate",
+                snippet="The State Bank kept the interest rate unchanged on Monday.",
+                url="https://www.dawn.com/news/123",
+                source="dawn.com",
+                is_trusted_outlet=True,
+                similarity_score=0.0,
+                provider="duckduckgo",
+            ),
+            EvidenceItem(
+                title="Unrelated sports score",
+                snippet="Cricket match highlights from Lahore stadium.",
+                url="https://example.com/sports",
+                source="example.com",
+                is_trusted_outlet=False,
+                similarity_score=0.0,
+                provider="duckduckgo",
+            ),
+        ]
+        ranked = _rank_evidence_with_faiss("central bank policy interest rate", candidates, top_k=2)
+        self.assertEqual(ranked[0].source, "dawn.com")
+
+        with closing(backend.get_connection()) as connection:
+            connection.execute(
+                "INSERT INTO users (email, password_hash, is_verified, created_at) VALUES (?, ?, 1, ?)",
+                ("reader@example.com", "unused-test-hash", 0),
+            )
+            connection.commit()
+        headers = {"Authorization": f"Bearer {backend.create_access_token('reader@example.com')}"}
+
+        mock_video = VideoVerificationResult(
+            transcript="Breaking statement from Islamabad confirmed by official sources.",
+            on_screen_text="ISLAMABAD PRESS BRIEFING",
+            combined_text="Breaking statement from Islamabad confirmed by official sources.\nISLAMABAD PRESS BRIEFING",
+            detected_language="en",
+            asr_engine="mock-whisper",
+            duration_sec=12.5,
+            channel_branding="PTV",
+            keyframes=[
+                KeyframeSample(
+                    timestamp_sec=1.0,
+                    thumbnail_data_url="data:image/jpeg;base64,/9j/4AAQ",
+                    ocr_text="ISLAMABAD PRESS BRIEFING",
+                    channel_branding="PTV",
+                )
+            ],
+            audio_visual_notes=["Transcribed 8 spoken words using mock-whisper."],
+            source_title="clip.mp4",
+        )
+        with patch.object(backend, "verify_video_bytes", return_value=mock_video):
+            resp = self.client.post(
+                "/api/v1/analyze/video",
+                headers=headers,
+                files={"file": ("clip.mp4", b"fake-mp4-bytes", "video/mp4")},
+                data={"language": "en"},
+            )
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["input_mode"], "video")
+        self.assertEqual(body["video_analysis"]["asr_engine"], "mock-whisper")
+        self.assertEqual(len(body["video_analysis"]["keyframes"]), 1)
+
+    def test_url_scraper_detects_video_urls(self):
+        from url_scraper import is_likely_video_url
+
+        self.assertTrue(is_likely_video_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
+        self.assertTrue(is_likely_video_url("https://www.tiktok.com/@news/video/12345"))
+        self.assertFalse(is_likely_video_url("https://www.dawn.com/news/1800000"))
+
+    def test_unverified_login_and_reregister_send_fresh_code_when_smtp_configured(self):
+        with closing(backend.get_connection()) as connection:
+            connection.execute(
+                """
+                INSERT INTO users (email, password_hash, is_verified, created_at)
+                VALUES (?, ?, 0, ?)
+                """,
+                ("pending2@example.com", backend.hash_password("initial-password"), 0),
+            )
+            connection.commit()
+
+        with patch.dict(os.environ, {"SMTP_HOST": "smtp.example.com"}), patch.object(
+            backend,
+            "send_verification_code",
+            side_effect=lambda email, code, **_kwargs: self.sent_codes.append((email, code)),
+        ):
+            login_resp = self.client.post(
+                "/api/v1/auth/login",
+                json={"email": "pending2@example.com", "password": "initial-password"},
+            )
+            self.assertEqual(login_resp.status_code, 403)
+            self.assertEqual(login_resp.json()["detail"]["code"], "email_not_verified")
+            self.assertTrue(login_resp.json()["detail"]["verification_code_sent"])
+            self.assertEqual(len(self.sent_codes), 1)
+
+            # Verify using the code dispatched on login
+            verify_resp = self.client.post(
+                "/api/v1/auth/verify",
+                json={"email": "pending2@example.com", "code": self.sent_codes[0][1]},
+            )
+            self.assertEqual(verify_resp.status_code, 200)
+            self.assertIn("access_token", verify_resp.json())
 
 
 if __name__ == "__main__":
