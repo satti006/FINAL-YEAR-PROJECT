@@ -8,18 +8,18 @@
 
 Jab teacher/panel pooche *"Apne project ka introduction dein"* to aap is tarah shuru karein:
 
-> **"Sir/Ma'am, hamara Final Year Project ek AI-powered Multimodal aur Multilingual Misinformation Detection System hai jo English, Urdu, Pashto aur Roman Urdu/Pashto ko support karta hai. Pehle hamara baseline system sirf English news URLs aur plain text verify karta tha. Lekin Pakistan mein real-world fake news WhatsApp, TikTok aur Facebook par edited news screenshots, fake TV tickers aur manipulated/dubbed videos ke zariye phailti hai. Isliye hum ne isko 4-input Multimodal platform mein upgrade kiya hai: News URLs, Direct Text, Images/Screenshots, aur Videos/Reels. Is mein hum ne Multilingual XLM-RoBERTa transformer, Multilingual OCR + Error Level Analysis (ELA) visual forensics, Whisper ASR + Keyframe OCR, FAISS-based Live Agentic RAG (Dawn, BBC Urdu/Pashto, Reuters, Google Fact Check), aur LIME-style Explainable AI (XAI) integrate kiya hai—tamaam features ek React web app, FastAPI backend, SQLite analytics dashboard, PDF audit report aur Chrome Extension ke zariye kaam karte hain."**
+> **"Sir/Ma'am, hamara project ek experimental multimodal aur multilingual misinformation-screening platform hai. Yeh URL, pasted text, image aur video inputs ko English, Urdu, Pashto aur Roman-script workflows ke zariye analyze karta hai. XLM-RoBERTa ek preliminary text credibility signal deta hai; OCR, video transcription, image-forensics heuristics aur live source retrieval context provide karte hain. FAISS is system mein TF-IDF character n-gram evidence ko rank karne ke liye use hota hai; yeh akela claim ko prove ya disprove nahi karta. React frontend aur FastAPI backend ke sath is project mein account features, analytics, PDF export aur Chrome extension bhi hain. Natayij experimental signals hain, final fact-check ya proof nahi."**
 
-### Baseline vs. Upgraded System (Quick Comparison)
+### Current Repository Features (Quick Summary)
 
-| Dimension | Baseline System (Purana) | Upgraded Multimodal System (Naya) |
-|---|---|---|
-| **Inputs** | Sirf Article URL aur Direct Text | **4 Modes:** News URLs, Direct Text, News Images/Screenshots, News Videos/Reels |
-| **Languages** | English + basic Urdu/Pashto | **English, Urdu, Pashto, aur Roman Script (Roman Urdu/Pashto)** |
-| **Image Check** | Mojood nahi tha | **Multilingual OCR + ELA Visual Forensics + EXIF Metadata Check** |
-| **Video Check** | Mojood nahi tha | **FFmpeg Audio Extraction + Whisper ASR + OpenCV Keyframe Ticker OCR** |
-| **Fact-Checking** | Sirf optional Google Fact Check API | **Live Agentic RAG:** DuckDuckGo + BBC/Dawn RSS + Google Fact Check + **FAISS Vector Ranking** |
-| **Explainability (XAI)** | Sirf sentence regex flags | **LIME-style Token Perturbation** + keyword weights + multilingual XAI summary |
+| Area | What the current code provides |
+|---|---|
+| **Inputs** | Article URLs, pasted text, images/screenshots, and videos |
+| **Languages** | English, Urdu, Pashto, and Roman-script handling |
+| **Images** | Gemini Vision or optional local OCR, plus heuristic ELA/metadata analysis |
+| **Videos** | Gemini audio transcription or optional local `faster-whisper`, plus sampled keyframe OCR |
+| **Evidence** | Live search/RSS and optional Google Fact Check lookup; evidence is ranked with TF-IDF character n-grams |
+| **Output** | Experimental classifier signal, explanations, analysis history, and PDF export; none is proof of truth |
 
 ---
 
@@ -34,7 +34,7 @@ flowchart TB
 
     API -->|Article URL| US["1. url_scraper (Trafilatura -> Newspaper -> BS4)"]
     API -->|Image Upload| IV["2. image_verifier (Multilingual OCR + Pillow/OpenCV ELA)"]
-    API -->|Video Upload / Link| VV["3. video_verifier (yt-dlp + FFmpeg + Whisper ASR + Keyframe OCR)"]
+    API -->|Video Upload / Link| VV["3. video_verifier (yt-dlp + FFmpeg + Gemini audio or faster-whisper + Keyframe OCR)"]
     API -->|Direct Text| CL
 
     US --> CL["4. XLM-RoBERTa Classifier (448-token overlapping chunks)"]
@@ -53,15 +53,15 @@ flowchart TB
 - `MISINFORMATION BUSTER FOR ENGLISH NEWS/misinformation-buster-backend/`
   - `main.py` — Central FastAPI server, JWT Auth, SQLite database, classification, RAG/XAI orchestration, aur PDF audit export.
   - `url_scraper/extractor.py` — Multi-engine news article scraper (`Trafilatura`, `Newspaper`, `BeautifulSoup4`) aur video URL detector.
-  - `image_verifier/ocr.py` — Multilingual OCR (`OpenAI Vision`, `Gemini Vision`, `PaddleOCR`, `Tesseract`, `EasyOCR`).
+  - `image_verifier/ocr.py` — Gemini Vision OCR, with optional local OCR engines when installed (`PaddleOCR`, Tesseract, EasyOCR).
   - `image_verifier/forensics.py` — Visual tampering forensics (ELA Heatmap, 4×4 regional variance, Laplacian sharpness contrast, EXIF/software check).
-  - `video_verifier/processor.py` — `yt-dlp` download, FFmpeg WAV audio extraction, Whisper ASR (`openai-whisper-1` / `faster-whisper`), aur OpenCV keyframe ticker OCR.
+  - `video_verifier/processor.py` — `yt-dlp` download, FFmpeg WAV audio extraction, Gemini audio transcription or optional local `faster-whisper`, and OpenCV keyframe ticker OCR.
   - `rag_pipeline/engine.py` — Live Agentic RAG (`ddgs`, trusted RSS feeds, Google Fact Check API, `FAISS IndexFlatIP` + TF-IDF ranking, LLM corroboration).
   - `xai_explainer/explainer.py` — Roman script detection, multilingual lexical heuristics, LIME-style perturbation weights, aur XAI explanation generator.
   - `frontend/src/` — React + Vite Web UI (`App.jsx`, `AnalysisBreakdown.jsx`, `Dashboard.jsx`, `ChatAssistant.jsx`, `apiClient.js`, `styles.css`).
-  - `tests/test_auth_flow.py` — 25 automated unit & endpoint tests.
+  - `tests/test_auth_flow.py` — 29 automated unit and endpoint tests.
 - `MISINFORMATION BUSTER FOR ENGLISH NEWS/misinformation-buster-extension/` — Chrome Extension (Manifest V3: `manifest.json`, `popup.html`, `popup.js`).
-- `MISINFORMATION BUSTER FOR ENGLISH NEWS/datasets/` — `multilingual_samples.json`, `evaluate.py`, aur Colab/Kaggle fine-tuning script `train_xlmr_multimodal.py`.
+- `MISINFORMATION BUSTER FOR ENGLISH NEWS/datasets/` — `multilingual_samples.json`, `evaluate.py`, and a training-script template (`train_xlmr_multimodal.py`); the deployed classifier uses a third-party pretrained checkpoint and has not been fine-tuned by this project.
 
 ---
 
@@ -102,9 +102,8 @@ Is mein **Error Level Analysis (ELA)** use hoti hai:
 
 #### Part B: Multilingual OCR (`image_verifier/ocr.py`)
 1. **Provider Chain (`extract_text_from_image`):**
-   - **Primary:** **OpenAI Vision (`gpt-4o-mini`)** — Urdu **Nastaliq** aur Pashto scripts standard OCR tools ke liye mushkil hoti hain, jabke Vision LLM Nastaliq tickers, headlines, aur channel branding (jaise Geo, Dawn, ARY, BBC Urdu) high accuracy se JSON format mein read karta hai bina translate kiye.
-   - **Secondary Cloud Fallback:** **Gemini Vision (`gemini-2.0-flash`)** agar `GEMINI_API_KEY` set ho.
-   - **Local Open-Source Fallbacks:** `PaddleOCR` → `Tesseract (eng+urd+pus)` → `EasyOCR` (agar system mein installed hon).
+   - **Cloud OCR:** Gemini Vision is used when `GEMINI_API_KEY` is configured.
+   - **Local Fallbacks:** `PaddleOCR`, Tesseract, and EasyOCR are attempted when installed; they are optional and are not listed as required project dependencies.
 2. **Integration with Classifier (`POST /api/v1/analyze/image`):**
    - Pehle forensics aur OCR run hote hain.
    - Extracted text ko XLM-RoBERTa classifier par chalaya jata hai.
@@ -122,7 +121,7 @@ Fake news videos ya to AI/dubbed audio use karti hain ya purani video par naya b
 2. **Audio Extraction (`_extract_audio_wav`):**
    - System `ffmpeg` ya pip-installed `imageio-ffmpeg` binary use karke video se **16 kHz, mono, 16-bit PCM WAV** audio extract ki jati hai (first 180 seconds tak cap for fast response).
 3. **Speech-to-Text (`_transcribe_audio`):**
-   - Supports **OpenAI Whisper (`whisper-1`)** aur local open-source **`faster-whisper`** (`CTranslate2` CPU `int8`, configurable via `ASR_PROVIDER=auto|faster_whisper` aur `WHISPER_MODEL_SIZE=base`).
+   - Uses Gemini audio transcription when configured and can fall back to local **`faster-whisper`** (`CTranslate2` CPU `int8`, configurable via `ASR_PROVIDER=auto|faster_whisper` and `WHISPER_MODEL_SIZE=base`).
    - English, Urdu aur Pashto spoken audio ko text mein convert karta hai.
 4. **Keyframe Extraction & Chyron OCR (`_extract_keyframes`):**
    - OpenCV `cv2.VideoCapture` video duration ke mutabiq har ~4 seconds par up to **4 keyframes** capture karta hai (960px width par resize karke JPEG thumbnails banata hai).
@@ -155,7 +154,7 @@ Sirf ML classifier style aur wording dekhta hai — woh yeh nahi jaanta ke aaj k
 
 1. **Claim Extraction & Query Rewriting (`_extract_search_query`, `_rewrite_query_for_search`):**
    - Headline ya pehli meaningful sentence (max 220 chars) nikali jati hai.
-   - Agar `OPENAI_API_KEY` mojood ho, to LLM query ko 2 concise web-search queries mein rewrite karta hai (e.g., agar claim Urdu/Pashto/Roman Urdu mein ho to ek original keywords query aur ek English news search query banata hai taake international aur Pakistani outlets dono match hon).
+   - Agar `GEMINI_API_KEY` mojood ho, to Gemini query ko concise web-search queries mein rewrite karta hai (e.g., Urdu/Pashto/Roman Urdu claim ke liye original keywords aur English news search query).
 2. **Multi-Source Live Retrieval:**
    - **DuckDuckGo (`ddgs`):** Pehli query reputable news domains (`bbc.com`, `dawn.com`, `reuters.com`, `geo.tv`, `sochfactcheck.com`) par search hoti hai, aur fallback mein open web search.
    - **Trusted News RSS Feeds (`_fetch_trusted_rss`):** Agar search results kam hon to live XML RSS fetch hota hai:
@@ -163,16 +162,16 @@ Sirf ML classifier style aur wording dekhta hai — woh yeh nahi jaanta ke aaj k
      - Urdu: `BBC Urdu`
      - Pashto: `BBC Pashto`
    - **Google Fact Check Tools API (`search_fact_checks`):** Agar `GOOGLE_FACT_CHECK_API_KEY` set ho to existing fact-checker ratings fetch karta hai.
-3. **FAISS Vector Indexing & Semantic Ranking (`_rank_evidence_with_faiss`):**
+3. **FAISS Indexing & Character n-gram Ranking (`_rank_evidence_with_faiss`):**
    - Tamam retrieved titles + snippets aur query ko **TF-IDF character n-gram vectorizer** (`analyzer="char_wb"`, `ngram_range=(3, 5)`, `max_features=4096`) se vectors mein convert kiya jata hai (character n-grams English, Urdu, Pashto aur Roman Urdu spelling variations par fast aur language-agnostic kaam karte hain bina GPU ke!).
-   - Vectors ko L2-normalize karke **`faiss.IndexFlatIP`** (Inner Product = Cosine Similarity) mein add kiya jata hai.
+   - Vectors ko L2-normalize karke, jab FAISS available ho, **`faiss.IndexFlatIP`** (Inner Product = Cosine Similarity) mein add kiya jata hai. Yeh lexical similarity ranking hai, neural semantic search nahi.
    - Trusted domain (`TRUSTED_DOMAINS`) wale results ko `+0.08` boost milta hai aur top 5 evidence items return hote hain.
 4. **RAG Synthesis (`_synthesize_rag_verdict`):**
-   - LLM (ya fallback FAISS threshold `>= 0.35` with trusted outlet hit) retrieved evidence ko claim se compare karke verdict deta hai:
+   - Configured Gemini LLM retrieved evidence ko claim se compare kar sakta hai:
      - `SUPPORTED` (reputable news confirms the claim)
      - `CONTRADICTED` (evidence/fact-checks debunk it)
      - `UNVERIFIED` (insufficient or unrelated evidence)
-   - Har evidence ke sath clickable URL, source domain, trusted badge, aur FAISS similarity % dikhaya jata hai.
+   - Gemini unavailable ho ya evidence insufficient ho to similarity score se truth infer nahi ki jati; system `UNVERIFIED` deta hai. Har evidence ke sath clickable URL, source domain, trusted badge, aur similarity score dikhaya jata hai.
 
 ---
 
@@ -187,7 +186,7 @@ Teachers viva mein aksar poochte hain: *"Model black-box hai, user ko kaise pata
    - Agar kisi word ko hatane se `REAL` probability barh jaye ($\Delta P > 0$), to woh word `fake_indicator` hai; warna `credible_indicator`.
    - Iske sath multilingual lexical cues (Clickbait, Absolute Claims, Emotive Words — English, Urdu, Pashto, aur Roman Urdu mein) bhi highlight hote hain.
 3. **Multilingual XAI Summary (`explain_prediction`):**
-   - OpenAI (ya deterministic template fallback) influential tokens, RAG verdict, aur image/video forensic findings ko mila kar user ki selected language (`en`, `ur`, `ps`, `roman`) mein 2–3 sentences ki plain-language explanation generate karta hai.
+   - Configured Gemini (ya deterministic template fallback) influential tokens, RAG verdict, aur image/video forensic findings ko mila kar user ki selected language (`en`, `ur`, `ps`, `roman`) mein plain-language explanation generate karta hai.
 
 ---
 
@@ -220,16 +219,16 @@ Teachers viva mein aksar poochte hain: *"Model black-box hai, user ko kaise pata
 > **Ans:** ELA ek image ko fixed JPEG quality (90) par dubara compress karke original aur recompressed image ka pixel difference leti hai. Agar kisi news screenshot par fake text ticker ya edited headline alag se paste ki gayi ho, to us region ka compression error residual aur Laplacian sharpness baqi image se mukhtalif hota hai — jise hum 4×4 grid variance aur heatmap se detect karte hain.
 
 **Q4: Urdu (Nastaliq) aur Pashto text ke liye aap ne OCR kaise handle kiya? Standard Tesseract aksar fail ho jata hai.**
-> **Ans:** Bilkul sir, Nastaliq Urdu ligatures aur tilted TV tickers par traditional OCR kamzor hota hai. Isliye hum ne multi-provider OCR chain banayi hai jisme **Vision LLM (`OpenAI Vision` / `Gemini Vision`)** primary hai jo Nastaliq aur Pashto tickers ko accurately read karta hai, aur fallback ke taur par local open-source engines (`PaddleOCR`, `Tesseract urd+pus`, `EasyOCR`) bhi integrated hain.
+> **Ans:** Image OCR ke liye configured **Gemini Vision** use hota hai. Agar woh configured na ho ya text extract na kar sake, to installed local OCR engines (`PaddleOCR`, Tesseract, EasyOCR) try kiye jate hain; yeh optional dependencies hain, guaranteed availability nahi.
 
 **Q5: Video verification kaise kaam karti hai? Sirf audio dekhti hai ya visuals bhi?**
-> **Ans:** Dono dekhti hai (Audio-Visual fusion). `yt-dlp` ya file upload se video aati hai → `FFmpeg` 16 kHz mono WAV audio nikalta hai → **Whisper ASR** (`openai-whisper-1` / `faster-whisper`) speech transcribe karta hai → aur saath hi **OpenCV** keyframes sample karke un par **Ticker OCR** chalata hai. Phir spoken transcript aur screen text dono ko combine karke verify kiya jata hai.
+> **Ans:** Pipeline uploaded ya supported social video se audio nikalti hai, Gemini audio transcription ya optional local `faster-whisper` chalati hai, aur OpenCV keyframes par OCR karti hai. Transcript aur screen text analysis mein combine hote hain; yeh deepfake ya lip-sync detection nahi hai.
 
 **Q6: RAG (Retrieval-Augmented Generation) ki zaroorat kyun pari jab classifier pehle se mojood tha?**
-> **Ans:** ML classifier sirf text ke pattern aur sensational tone se signal deta hai, woh real-time breaking news facts nahi jaanta (e.g., *"Aaj State Bank ne rate change kiya ya nahi"*). Live Agentic RAG DuckDuckGo, Dawn/BBC Urdu/BBC Pashto RSS, aur Google Fact Check se taaza evidence nikal kar claim ko cross-check karta hai aur source links deta hai.
+> **Ans:** ML classifier text se preliminary signal deta hai, lekin real-time facts nahi jaanta. RAG DuckDuckGo aur trusted RSS se source evidence retrieve karta hai, aur optional Google Fact Check records bhi dekhta hai. Configured Gemini evidence ka conservative assessment karta hai; similarity alone par result `UNVERIFIED` rehta hai.
 
 **Q7: RAG mein aap ne FAISS ke sath TF-IDF character n-grams kyun use kiye, heavy neural embeddings kyun nahi?**
-> **Ans:** Do wajahon se: (1) Hamara backend CPU environment par fast run hota hai — TF-IDF (`char_wb` 3–5 n-grams) + `faiss.IndexFlatIP` milliseconds mein bina extra 500MB model download ke run ho jata hai; (2) Character n-grams English, Urdu, Pashto aur Roman Urdu ki spelling variations par robustly match karte hain.
+> **Ans:** TF-IDF character n-grams lightweight lexical matching dete hain; FAISS inner-product index normalized vectors ko rank karta hai. Isay semantic understanding nahi kehna chahiye, aur similarity score akela claim ko verify nahi karta.
 
 **Q8: Explainable AI (XAI) mein LIME perturbation kaise kaam karti hai?**
 > **Ans:** Hum input text ke key candidate words ko ek-ek karke `[UNK]` se mask karte hain aur dekhte hain ke XLM-RoBERTa ke `REAL` probability score mein kitna shift aata hai. Jis word ko hatane se score sab se zyada badle, woh word model ke faisle mein sab se zyada influential (`fake_indicator` ya `credible_indicator`) mana jata hai.
@@ -241,7 +240,7 @@ Teachers viva mein aksar poochte hain: *"Model black-box hai, user ko kaise pata
 > **Ans:** Passwords salted `scrypt` hash mein store hote hain, email verification aur password reset ke liye 6-digit HMAC-hashed OTP use hota hai (10 min expiry, 5 max attempts), aur API routes 12-hour `HS256` JWT bearer tokens se protected hain.
 
 **Q11: Datasets aur Evaluation ka kya setup hai?**
-> **Ans:** `datasets/` folder mein `multilingual_samples.json` (English, Urdu, Pashto, Roman samples), `evaluate.py` evaluation script, aur `train_xlmr_multimodal.py` Hugging Face Trainer script mojood hai jo free Google Colab / Kaggle T4 GPU par XLM-RoBERTa ko fine-tune karne ke liye ready hai.
+> **Ans:** `datasets/` mein sample data aur evaluation script hain. `train_xlmr_multimodal.py` template hai; deployed model ek third-party pretrained checkpoint hai aur is project mein fine-tuning nahi hui. Evaluation sample bohat chhota hai (8 examples), is liye is se reliable accuracy claim nahi ki ja sakti.
 
 **Q12: Kya yeh system 100% guarantee deta hai ke koi khabar sach hai ya jhoot?**
 > **Ans:** Nahi — hum ne UI, API, Chat Assistant aur PDF report mein explicitly disclaimer rakha hai ke ML classifier aur heuristics experimental credibility signals hain, final proof nahi. Isliye RAG source links aur fact-check records user ko independent verification ke liye dikhaye jate hain.
@@ -252,7 +251,7 @@ Teachers viva mein aksar poochte hain: *"Model black-box hai, user ko kaise pata
 > - **Future Work:** Annotated Pashto & Roman Urdu dataset par XLM-RoBERTa fine-tune karna (`train_xlmr_multimodal.py`), video deepfake frame detector add karna, aur WhatsApp/Telegram bot integration.
 
 **Q14: Aap ne testing kaise ki?**
-> **Ans:** `tests/test_auth_flow.py` mein 25 automated `unittest` cases hain jo Auth OTP/JWT flow, XLM-R chunk aggregation, Image ELA forensics + `/analyze/image`, Video endpoint + `/analyze/video`, FAISS RAG ranking, Roman/XAI perturbation, aur PDF report generation ko verify karte hain.
+> **Ans:** `tests/test_auth_flow.py` mein 29 automated `unittest` cases hain. Yeh auth/OTP/JWT, classifier aggregation, Gemini chat client, image/video endpoints, RAG ranking, Roman/XAI behavior aur PDF export ke selected paths test karte hain. Yeh tests model accuracy ya production performance establish nahi karte.
 
 **Q15: Frontend aur Extension backend se kaise communicate karte hain?**
 > **Ans:** Dono REST API prefix `/api/v1` use karte hain. Frontend `apiClient.js` ke zariye JSON (URL/Text/Chat) aur `FormData` (Image/Video multipart uploads) bhejta hai with `Authorization: Bearer <token>`. Chrome extension bhi same `/api/v1/login` aur `/api/v1/analyze` endpoints use karta hai.
@@ -271,5 +270,5 @@ Aur `http://127.0.0.1:8000` open kar lein. Demo is sequence mein dikhayein:
 2. **Tab 1 — URL Mode:** Kisi reputable news article (e.g., Dawn ya BBC) ka link paste karein → Trafilatura extraction, XLM-R score, XAI keyword chips, aur Live RAG source links dikhayein.
 3. **Tab 2 — Paste Text (Roman Urdu / Urdu):** `datasets/multilingual_samples.json` se `roman-01` ya `ur-01` copy-paste karein, language `Roman Urdu` ya `Urdu` select karein → Clickbait + XAI highlighted tokens + RAG status dikhayein.
 4. **Tab 3 — Image / Screenshot:** Koi fake/edited news screenshot ya TV ticker upload karein → **OCR extracted text**, **ELA Tampering Risk**, aur **ELA Heatmap image** dikhayein (examiners ko visual heatmap bohat impress karta hai!).
-5. **Tab 4 — Video / Reel:** Ek chhota MP4 news clip ya YouTube news link dein → **Whisper Spoken Transcript**, **Keyframe Thumbnails + Ticker OCR**, aur **RAG evidence** dikhayein.
+5. **Tab 4 — Video / Reel:** Ek chhota MP4 news clip ya YouTube news link dein → **Gemini / faster-whisper transcript** (if configured/available), **Keyframe Thumbnails + Ticker OCR**, aur **RAG evidence** dikhayein.
 6. **PDF Audit & AI Assistant:** Neeche **"Export PDF audit report"** click karke generated PDF kholein, aur corner mein **AI News Assistant** open karke poochein *"Explain why this got this score."*

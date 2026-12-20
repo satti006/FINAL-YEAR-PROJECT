@@ -336,7 +336,7 @@ class AuthFlowTests(unittest.TestCase):
         }
 
         with patch.object(
-            backend, "complete_openai_chat", return_value="The signal is not proof."
+            backend, "complete_ai_chat", return_value="The signal is not proof."
         ) as completion:
             response = self.client.post("/api/v1/chat", headers=headers, json=payload)
 
@@ -345,25 +345,41 @@ class AuthFlowTests(unittest.TestCase):
         self.assertEqual(completion.call_args.args[0][0].content, "What does this score mean?")
         self.assertEqual(completion.call_args.args[1].verdict, "REAL")
 
-    def test_chat_reports_missing_openai_configuration(self):
+    def test_chat_reports_missing_gemini_configuration(self):
         message = backend.ChatMessage(role="user", content="Hello")
-        with patch.dict(os.environ, {"OPENAI_API_KEY": ""}):
+        with patch.dict(os.environ, {"GEMINI_API_KEY": ""}):
             with self.assertRaises(backend.HTTPException) as error:
-                backend.complete_openai_chat([message], None, "en")
+                backend.complete_ai_chat([message], None, "en")
 
         self.assertEqual(error.exception.status_code, 503)
-        self.assertIn("OPENAI_API_KEY", error.exception.detail)
+        self.assertIn("GEMINI_API_KEY", error.exception.detail)
 
-    def test_backend_dotenv_loads_model_setting(self):
-        with patch.dict(os.environ, {}, clear=True):
-            backend.load_dotenv(BACKEND_DIR / ".env", override=True)
-            self.assertEqual(os.environ["OPENAI_CHAT_MODEL"], "gpt-4o-mini")
+    def test_gemini_client_uses_configured_model_and_key(self):
+        import gemini_client
 
-    def test_chat_sends_analysis_context_to_openai(self):
         response = MagicMock()
         response.__enter__.return_value.read.return_value = (
-            b'{"choices":[{"message":{"content":"This is a screening signal."}}]}'
+            b'{"candidates":[{"content":{"parts":[{"text":"Gemini reply"}]}}]}'
         )
+        with patch.dict(
+            os.environ,
+            {"GEMINI_API_KEY": "test-key", "GEMINI_MODEL": "gemini-test"},
+            clear=True,
+        ), patch.object(
+            gemini_client, "urlopen", return_value=response
+        ) as gemini_request:
+            reply = gemini_client.generate([{"text": "hello"}])
+
+        self.assertEqual(reply, "Gemini reply")
+        request = gemini_request.call_args.args[0]
+        self.assertEqual(
+            request.full_url,
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent",
+        )
+        self.assertEqual(request.headers["X-goog-api-key"], "test-key")
+        self.assertEqual(json.loads(request.data)["contents"][0]["parts"][0]["text"], "hello")
+
+    def test_chat_sends_analysis_context_to_gemini(self):
         message = backend.ChatMessage(role="user", content="Explain the score.")
         context = backend.ChatAnalysisContext(
             verdict="FAKE",
@@ -373,57 +389,35 @@ class AuthFlowTests(unittest.TestCase):
             language="en",
         )
 
-        with patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}, clear=True), patch.object(
-            backend, "urlopen", return_value=response
-        ) as openai_request:
-            reply = backend.complete_openai_chat([message], context, "en")
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}, clear=True), patch.object(
+            backend, "generate", return_value="This is a screening signal."
+        ) as gemini_request:
+            reply = backend.complete_ai_chat([message], context, "en")
 
         self.assertEqual(reply, "This is a screening signal.")
-        request = openai_request.call_args.args[0]
-        self.assertEqual(request.get_header("Authorization"), "Bearer test-key")
-        request_body = json.loads(request.data)
-        self.assertEqual(request_body["model"], "gpt-4o-mini")
-        self.assertTrue(any("untrusted context" in item["content"] for item in request_body["messages"]))
+        request_parts = gemini_request.call_args.args[0]
+        self.assertIn("Explain the score.", request_parts[0]["text"])
+        self.assertIn("untrusted context", gemini_request.call_args.kwargs["system"])
 
-    def test_chat_reports_actionable_openai_http_errors_without_provider_body(self):
+    def test_chat_sanitizes_gemini_http_errors(self):
         message = backend.ChatMessage(role="user", content="Hello")
-        cases = [
-            (401, "provider error", "Check OPENAI_API_KEY"),
-            (403, "provider error", "Check that the API key's project"),
-            (
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}, clear=True), patch.object(
+            backend,
+            "generate",
+            side_effect=HTTPError(
+                "https://generativelanguage.googleapis.com",
                 429,
-                '{"error":{"code":"insufficient_quota","message":"private provider detail"}}',
-                "project quota is exhausted",
+                "provider error",
+                None,
+                StringIO("private provider detail"),
             ),
-            (
-                429,
-                '{"error":{"code":"rate_limit_exceeded","message":"private provider detail"}}',
-                "rate limit reached",
-            ),
-            (429, "provider error", "usage quota reached"),
-            (400, "provider error", "Check OPENAI_CHAT_MODEL"),
-        ]
-        for status, provider_body, expected_detail in cases:
-            with self.subTest(status=status), patch.dict(
-                os.environ, {"OPENAI_API_KEY": "test-key"}, clear=True
-            ), patch.object(
-                backend,
-                "urlopen",
-                side_effect=HTTPError(
-                    "https://api.openai.com",
-                    status,
-                    "provider error",
-                    None,
-                    StringIO(provider_body),
-                ),
-            ):
-                with self.assertRaises(backend.HTTPException) as error:
-                    backend.complete_openai_chat([message], None, "en")
+        ):
+            with self.assertRaises(backend.HTTPException) as error:
+                backend.complete_ai_chat([message], None, "en")
 
-            self.assertEqual(error.exception.status_code, 502)
-            self.assertIn(expected_detail, error.exception.detail)
-            self.assertNotIn("provider error", error.exception.detail)
-            self.assertNotIn("private provider detail", error.exception.detail)
+        self.assertEqual(error.exception.status_code, 502)
+        self.assertEqual(error.exception.detail, "Gemini returned HTTP 429")
+        self.assertNotIn("private provider detail", error.exception.detail)
 
     def test_password_reset_code_changes_password_and_is_single_use(self):
         with closing(backend.get_connection()) as connection:
@@ -540,10 +534,11 @@ class AuthFlowTests(unittest.TestCase):
             )
             connection.commit()
 
-        response = self.client.post(
-            "/api/v1/auth/login",
-            json={"email": "pending@example.com", "password": "initial-password"},
-        )
+        with patch.dict(os.environ, {"SMTP_HOST": ""}):
+            response = self.client.post(
+                "/api/v1/auth/login",
+                json={"email": "pending@example.com", "password": "initial-password"},
+            )
         self.assertEqual(response.status_code, 403)
         self.assertEqual(response.json()["detail"]["code"], "email_not_verified")
 

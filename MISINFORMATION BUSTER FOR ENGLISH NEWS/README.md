@@ -1,6 +1,6 @@
 # Multimodal Multilingual Misinformation Buster (English, Urdu, Pashto & Roman Script)
 
-An AI-powered **Multimodal & Multilingual Fact-Checking Platform** supporting **URLs**, **Direct Text**, **News Screenshots / TV Tickers**, and **News Videos / Reels** across **English**, **Urdu**, **Pashto**, and **Roman script** — backed by **XLM-RoBERTa**, **Whisper ASR**, **Multilingual OCR + ELA Visual Forensics**, **Live Agentic RAG (FAISS + DuckDuckGo + Trusted RSS + Google Fact Check)**, and **Explainable AI (XAI)**.
+An experimental **multimodal, multilingual credibility-screening platform** supporting **URLs**, **direct text**, **news screenshots / TV tickers**, and **news videos / reels** across **English**, **Urdu**, **Pashto**, and **Roman script**. The classifier uses a third-party pretrained XLM-RoBERTa checkpoint (not fine-tuned by this project); video transcription uses Gemini audio or optional local `faster-whisper`; image text extraction uses Gemini Vision or optional local OCR. Live search/RSS evidence is ranked with TF-IDF character n-grams (FAISS when available), with Google Fact Check lookup optional. Outputs are experimental signals, not proof or a guaranteed fact-check.
 
 ## Multimodal Architecture
 
@@ -9,12 +9,12 @@ flowchart LR
     U[User Inputs: URL / Text / Image / Video] --> R{FastAPI Router /api/v1}
     R -->|URL| US[url_scraper: Trafilatura + Newspaper + BS4]
     R -->|Image| IV[image_verifier: Multilingual OCR + OpenCV/Pillow ELA Forensics]
-    R -->|Video / Reel| VV[video_verifier: FFmpeg + yt-dlp + Whisper ASR + Keyframe OCR]
+    R -->|Video / Reel| VV[video_verifier: FFmpeg + yt-dlp + Gemini audio or faster-whisper + Keyframe OCR]
     US --> CL[Multilingual XLM-RoBERTa Classifier]
     IV --> CL
     VV --> CL
     R -->|Direct Text| CL
-    CL --> RAG[rag_pipeline: DuckDuckGo + BBC/Dawn/Reuters RSS + Google Fact Check + FAISS]
+    CL --> RAG[rag_pipeline: DuckDuckGo + trusted RSS + optional Google Fact Check + TF-IDF/FAISS]
     CL --> XAI[xai_explainer: LIME Perturbation + Roman/Ur/Ps/En Explanations]
     RAG --> RESP[Unified Multimodal Verdict + Citations + PDF Audit Report]
     XAI --> RESP
@@ -28,8 +28,8 @@ MISINFORMATION BUSTER FOR ENGLISH NEWS/
 │   ├── frontend/                 # React + Vite UI (Tabs: URL | Text | Image | Video)
 │   ├── url_scraper/              # Trafilatura, Newspaper4k & BeautifulSoup4 extractor
 │   ├── image_verifier/           # Multilingual OCR + Pillow/OpenCV ELA visual forensics
-│   ├── video_verifier/           # FFmpeg + yt-dlp + Whisper ASR + OpenCV keyframe OCR
-│   ├── rag_pipeline/             # DuckDuckGo + Trusted News RSS + Google Fact Check + FAISS
+│   ├── video_verifier/           # FFmpeg + yt-dlp + Gemini/faster-whisper + keyframe OCR
+│   ├── rag_pipeline/             # DuckDuckGo + trusted RSS + optional Google Fact Check + TF-IDF/FAISS
 │   ├── xai_explainer/            # LIME token perturbation + Roman/Urdu/Pashto/English XAI
 │   ├── tests/                    # Unit & multimodal API tests
 │   └── main.py                   # FastAPI server + Auth + Analytics + PDF audit export
@@ -57,7 +57,7 @@ The live RAG pipeline searches Pakistani fact checks (Soch Fact Check and AFP Pa
 
 - `POST /api/v1/analyze` — Analyze a news article URL, social video URL, or direct text (`en`, `ur`, `ps`, `roman`)
 - `POST /api/v1/analyze/image` — Upload a screenshot/TV ticker (`multipart/form-data`) for OCR + ELA tampering forensics + RAG + XAI
-- `POST /api/v1/analyze/video` — Upload a video clip or provide a `video_url` for Whisper ASR + keyframe ticker OCR + RAG + XAI
+- `POST /api/v1/analyze/video` — Upload a video clip or provide a `video_url` for Gemini audio or optional `faster-whisper` transcription + keyframe ticker OCR + RAG + XAI
 - `POST /api/v1/chat` — Context-aware AI media-literacy assistant
 - `GET /api/v1/analytics` — Account analytics with modality breakdown
 - `POST /api/v1/report/pdf` — Downloadable PDF credibility audit report including XAI & RAG citations
