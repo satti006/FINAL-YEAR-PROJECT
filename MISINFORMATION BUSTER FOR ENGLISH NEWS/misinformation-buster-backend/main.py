@@ -36,6 +36,11 @@ from gemini_client import generate
 from rag_pipeline import run_live_rag_verification
 from url_scraper import extract_article, is_likely_video_url
 from video_verifier import verify_video_bytes, verify_video_url
+from xlmr_config import (
+    MODEL_CHUNK_OVERLAP,
+    MODEL_CHUNK_TOKENS,
+    active_xlm_model_id,
+)
 from xai_explainer import (
     analyze_sentiment as xai_analyze_sentiment,
     clickbait_index as xai_clickbait_index,
@@ -81,11 +86,9 @@ JWT_LIFETIME_SECONDS = 60 * 60 * 12
 OTP_LIFETIME_SECONDS = 10 * 60
 OTP_RESEND_INTERVAL_SECONDS = 60
 OTP_MAX_ATTEMPTS = 5
-MODEL_ID = "desirekkorda/multilingual-fake-news-xlmr-v3"
+MODEL_ID = active_xlm_model_id()
 MIN_VERDICT_CONFIDENCE = 60.0
 MAX_ANALYSIS_CHARS = 50_000
-MODEL_CHUNK_TOKENS = 448
-MODEL_CHUNK_OVERLAP = 64
 classifier = pipeline("text-classification", model=MODEL_ID)
 analysis_cache = {}
 cache_lock = Lock()

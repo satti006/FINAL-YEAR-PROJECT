@@ -61,7 +61,7 @@ flowchart TB
   - `frontend/src/` — React + Vite Web UI (`App.jsx`, `AnalysisBreakdown.jsx`, `Dashboard.jsx`, `ChatAssistant.jsx`, `apiClient.js`, `styles.css`).
   - `tests/test_auth_flow.py` — 29 automated unit and endpoint tests.
 - `MISINFORMATION BUSTER FOR ENGLISH NEWS/misinformation-buster-extension/` — Chrome Extension (Manifest V3: `manifest.json`, `popup.html`, `popup.js`).
-- `MISINFORMATION BUSTER FOR ENGLISH NEWS/datasets/` — `multilingual_samples.json`, `evaluate.py`, and a training-script template (`train_xlmr_multimodal.py`); the deployed classifier uses a third-party pretrained checkpoint and has not been fine-tuned by this project.
+- `MISINFORMATION BUSTER FOR ENGLISH NEWS/datasets/` — illustrative `multilingual_samples.json`, a CSV/JSONL validator and grouped-split utility (`prepare_dataset.py`), a labeled-split evaluator (`evaluate.py`), and an explicitly invoked GPU training scaffold (`train_xlmr_prep.py`). The old `train_xlmr_multimodal.py` entry point is deprecated; no training has been performed by this project.
 
 ---
 
@@ -240,7 +240,7 @@ Teachers viva mein aksar poochte hain: *"Model black-box hai, user ko kaise pata
 > **Ans:** Passwords salted `scrypt` hash mein store hote hain, email verification aur password reset ke liye 6-digit HMAC-hashed OTP use hota hai (10 min expiry, 5 max attempts), aur API routes 12-hour `HS256` JWT bearer tokens se protected hain.
 
 **Q11: Datasets aur Evaluation ka kya setup hai?**
-> **Ans:** `datasets/` mein sample data aur evaluation script hain. `train_xlmr_multimodal.py` template hai; deployed model ek third-party pretrained checkpoint hai aur is project mein fine-tuning nahi hui. Evaluation sample bohat chhota hai (8 examples), is liye is se reliable accuracy claim nahi ki ja sakti.
+> **Ans:** `datasets/` mein sirf 8 illustrative examples hain—koi labeled training corpus nahi. `prepare_dataset.py` CSV/JSONL validate karke grouped splits bana sakta hai; `evaluate.py` aur `train_xlmr_prep.py` labeled splits ke liye scaffold hain. Deployed model abhi third-party checkpoint hai; is project ne fine-tuning nahi ki. Sample examples se reliable accuracy claim nahi ki ja sakti.
 
 **Q12: Kya yeh system 100% guarantee deta hai ke koi khabar sach hai ya jhoot?**
 > **Ans:** Nahi — hum ne UI, API, Chat Assistant aur PDF report mein explicitly disclaimer rakha hai ke ML classifier aur heuristics experimental credibility signals hain, final proof nahi. Isliye RAG source links aur fact-check records user ko independent verification ke liye dikhaye jate hain.
@@ -248,7 +248,7 @@ Teachers viva mein aksar poochte hain: *"Model black-box hai, user ko kaise pata
 **Q13: System ki limitations aur Future Work kya hain?**
 > **Ans:**
 > - **Limitations:** XLM-RoBERTa checkpoint ka Urdu/Pashto par dedicated labeled benchmark dataset ke bina calibration limited hai; deepfake lip-sync / GAN face detection abhi shamil nahi (sirf ELA + audio-visual check hai); live RAG internet access par depend karta hai.
-> - **Future Work:** Annotated Pashto & Roman Urdu dataset par XLM-RoBERTa fine-tune karna (`train_xlmr_multimodal.py`), video deepfake frame detector add karna, aur WhatsApp/Telegram bot integration.
+> - **Future Work:** Licensed, independently reviewed English/Urdu/Pashto labels tayyar karke grouped train/validation/test split banana; phir separate CUDA environment mein `train_xlmr_prep.py` ko explicitly run karke XLM-RoBERTa fine-tune aur independently evaluate karna. Roman Urdu ko alag data/label scope ke saath assess karna. Video deepfake frame detector aur WhatsApp/Telegram bot bhi future work hain.
 
 **Q14: Aap ne testing kaise ki?**
 > **Ans:** `tests/test_auth_flow.py` mein 29 automated `unittest` cases hain. Yeh auth/OTP/JWT, classifier aggregation, Gemini chat client, image/video endpoints, RAG ranking, Roman/XAI behavior aur PDF export ke selected paths test karte hain. Yeh tests model accuracy ya production performance establish nahi karte.

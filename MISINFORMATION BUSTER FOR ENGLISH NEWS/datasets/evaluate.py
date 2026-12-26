@@ -1,43 +1,52 @@
-"""Evaluation harness for multilingual (English, Urdu, Pashto, Roman) misinformation detection."""
+"""Evaluate a labeled CSV/JSONL split with the configured checkpoint, without training."""
 
 from __future__ import annotations
 
-import json
-import os
+import argparse
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-BACKEND_DIR = ROOT / "misinformation-buster-backend"
-sys.path.insert(0, str(BACKEND_DIR))
-
-os.environ.setdefault("DISABLE_LIVE_RAG", "true")
-os.environ.setdefault("DISABLE_XAI_LLM", "true")
-
-import main as backend  # noqa: E402
+from train_xlmr_prep import (
+    DEFAULT_UNVERIFIED_THRESHOLD,
+    TRAINING_MAX_LENGTH,
+    active_xlm_model_id,
+    evaluate_checkpoint,
+)
 
 
-def main() -> None:
-    samples_path = Path(__file__).resolve().parent / "multilingual_samples.json"
-    samples = json.loads(samples_path.read_text(encoding="utf-8"))
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--dataset",
+        type=Path,
+        required=True,
+        help="Labeled validation or independent test CSV/JSONL split.",
+    )
+    parser.add_argument("--model-id", default=active_xlm_model_id())
+    parser.add_argument("--max-length", type=int, default=TRAINING_MAX_LENGTH)
+    parser.add_argument(
+        "--unverified-threshold",
+        type=float,
+        default=DEFAULT_UNVERIFIED_THRESHOLD,
+    )
+    parser.add_argument("--split-name", default="Evaluation")
+    args = parser.parse_args(argv)
+    if not 0.0 <= args.unverified_threshold <= 1.0:
+        parser.error("--unverified-threshold must be between 0 and 1.")
 
-    correct = 0
-    per_lang: dict[str, list[bool]] = {}
-    for sample in samples:
-        res = backend.classify(sample["text"], sample["language"])
-        is_match = res["verdict"] == sample["label"]
-        correct += int(is_match)
-        per_lang.setdefault(sample["language"], []).append(is_match)
-        print(
-            f"[{sample['id']}] lang={sample['language']} expected={sample['label']} "
-            f"pred={res['verdict']} score={res['score']}% clickbait={res['clickbait_index']}"
+    try:
+        evaluate_checkpoint(
+            args.model_id,
+            args.dataset,
+            max_length=args.max_length,
+            unverified_threshold=args.unverified_threshold,
+            split_name=args.split_name,
         )
-
-    accuracy = correct / max(1, len(samples)) * 100
-    print(f"\nOverall sample accuracy: {correct}/{len(samples)} ({accuracy:.1f}%)")
-    for lang, results in per_lang.items():
-        print(f"  - {lang}: {sum(results)}/{len(results)} ({sum(results) / len(results) * 100:.1f}%)")
+    except (OSError, ValueError) as exc:
+        print(f"Evaluation failed: {exc}", file=sys.stderr)
+        return 2
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

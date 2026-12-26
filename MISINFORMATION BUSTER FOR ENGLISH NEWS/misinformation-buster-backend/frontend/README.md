@@ -86,7 +86,7 @@ The checkpoint config maps class `0` to `Legit` and class `1` to `Fake`. The bac
 
 To avoid forcing a binary answer on borderline model scores, the API returns `UNVERIFIED` when the larger class score is 60% or lower. This is a provisional abstention threshold, not a validated accuracy guarantee; it should be recalibrated using representative, independently labeled data before production use.
 
-The model card does not document its training dataset, supported languages, or language-specific evaluation. This repository contains no labeled dataset or fine-tuning workflow, so it does not train this checkpoint. In particular, Urdu and Pashto predictions should be described as experimental unless independently evaluated.
+The model card does not document its training dataset or language-specific evaluation. This repository contains no labeled training dataset and has not fine-tuned the checkpoint. Separate dataset-preparation, evaluation, and explicitly invoked GPU training scaffolds are documented in the [main project README](../../README.md). In particular, Urdu and Pashto predictions should be described as experimental unless independently evaluated.
 
 ### Additional indicators (not separate trained models)
 

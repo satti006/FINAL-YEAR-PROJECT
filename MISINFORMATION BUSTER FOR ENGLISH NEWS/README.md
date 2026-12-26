@@ -34,7 +34,7 @@ MISINFORMATION BUSTER FOR ENGLISH NEWS/
 │   ├── tests/                    # Unit & multimodal API tests
 │   └── main.py                   # FastAPI server + Auth + Analytics + PDF audit export
 ├── misinformation-buster-extension/ # Chrome Extension (Manifest V3)
-├── datasets/                     # Multilingual samples, evaluation harness & Colab trainer
+├── datasets/                     # Samples, dataset validation/splits, and training scaffold
 └── package.json                  # Workspace scripts (`npm run dev`, `npm run build`, `npm start`)
 ```
 
@@ -48,6 +48,57 @@ npm run dev
 ```
 
 Open `http://127.0.0.1:8000` in your browser.
+
+## Model selection and training preparation
+
+The backend loads `desirekkorda/multilingual-fake-news-xlmr-v3` by default.
+Set `XLM_MODEL_ID` before starting the backend to select another compatible
+checkpoint; leave it unset (or set it back to the default ID) to roll back.
+The checkpoint label IDs are `0=Legit/REAL` and `1=Fake/FAKE`. Training and
+evaluation resolve those meanings from the active checkpoint configuration and
+stop if the mapping is not explicit.
+
+No training corpus is included. Prepare a reviewed CSV or JSONL file with
+`id`, `text`, `title`, `language`, `label`, `source`, and ISO `date` fields;
+`event_id` is optional. The preparation command checks labels, required values,
+duplicates, and grouped splits before writing anything:
+
+```powershell
+python .\datasets\prepare_dataset.py .\datasets\labeled_news.csv --output-dir .\datasets\prepared
+```
+
+It writes approximate 70/15/15 `train.jsonl`, `validation.jsonl`, and
+`test.jsonl` splits while keeping event/title and duplicate groups together.
+The default minimum is 10 rows for every language/class combination in each
+split; this is a data-integrity gate, not a guarantee of statistically reliable
+results.
+
+For evaluation only, use a prepared labeled split:
+
+```powershell
+python .\datasets\evaluate.py --dataset .\datasets\prepared\validation.jsonl
+```
+
+Fine-tuning is a separate, explicit operation in a CUDA-enabled environment
+with PyTorch, Transformers, `datasets`, `accelerate`, and scikit-learn installed.
+The backend's CPU-only requirements are intentionally unchanged. The scaffold
+first evaluates the active checkpoint on validation data, then fine-tunes with
+early stopping, checks the `UNVERIFIED` threshold on validation data, and
+evaluates the held-out test split. Training must be explicitly requested with
+`--run`; outputs go to `artifacts/xlmr_finetuned/`, not over the backend model:
+
+```powershell
+python .\datasets\train_xlmr_prep.py --run `
+  --train .\datasets\prepared\train.jsonl `
+  --validation .\datasets\prepared\validation.jsonl `
+  --test .\datasets\prepared\test.jsonl
+```
+
+Training uses a 448-token window, matching the backend's 448-token inference
+chunks; inference on longer articles additionally uses a 64-token overlap.
+`train_xlmr_multimodal.py` is deprecated because its old label IDs were reversed.
+The existing eight multilingual samples are demonstrations, not a training or
+independent test dataset.
 
 ## News source matching
 
